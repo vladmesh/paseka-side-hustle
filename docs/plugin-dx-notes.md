@@ -1,7 +1,7 @@
 # Building a Paseka plugin from outside the Paseka repository: friction log
 
 Written on 2026-12-05 while making this repository. Read against `pasekahq/paseka` main at
-`601b583f`: the first-party plugins `finances` and `nutrition`, `docs/plugins.md`, ADR-0126,
+`021b72ba`: the first-party plugins `finances` and `nutrition`, `docs/plugins.md`, ADR-0126,
 ADR-0129, ADR-0151, ADR-0154, `contracts/c12-plugin.schema.json`, the host
 `crates/core/src/plugins` and the dashboard `crates/api/src/web/views.js`.
 
@@ -93,11 +93,17 @@ refuse at enable a package whose name has no valid `<name>_waiting`.
 ### 5. The contract changes faster than an outside plugin can follow (medium)
 
 - `contracts/c12-plugin.schema.json` changed in 20 commits between 2026-11-30 and 2026-12-05.
-- C12 went from 0.1.0 to 0.2.3. 0.2.0 was breaking: `provides` and `consumes` became `reads` and
-  `writes` "with no alias".
-- The host refuses another minor while the major is 0.
+- C12 went from 0.1.0 to 0.3.1. 0.2.0 was breaking: `provides` and `consumes` became `reads` and
+  `writes` "with no alias". 0.3.0 was breaking for user types `x.<author>.<type>`, which this
+  plugin does not use, yet the host refuses its manifest with `contract = "0.2.0"` all the same.
+- The host refuses another minor while the major is 0, so every 0.x minor bump refuses every
+  outside plugin's manifest at once.
 - The first-party plugins move with the contract in the same pull request. An outside plugin
-  breaks at the next minor without notice.
+  breaks at the next minor without notice: `contracts/CHANGELOG.md` is written in the same commit
+  as the bump, and nothing reaches an outside author before it.
+- A vendored copy of the schema cannot tell that it moved. Finding out takes a manual diff
+  against Paseka main, and the host's accepted version is only in its source
+  (`crates/core/src/plugins/manifest.rs`, `CONTRACT`).
 
 **Ask:** pick one of:
 
@@ -105,7 +111,8 @@ refuse at enable a package whose name has no valid `<name>_waiting`.
 - or freeze the part an ordinary product plugin uses (`Manifest` without `reads`/`writes`,
   `Request`, `Response`, `View`, `WaitingEntry`) as a stable 1.0 subset.
 
-Changelog entries should also name what an outside plugin must change.
+Changelog entries should also name what an outside plugin must change, and a minor bump should be
+announced to outside authors before it merges.
 
 ### 6. The dashboard cannot show a link or copy a draft (high for this plugin)
 

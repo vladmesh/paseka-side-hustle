@@ -5,7 +5,7 @@
 # Status: 0.0.1 (migrate, seed, all eight tools, the skill and the evals). See docs/spec.md.
 name = "side_hustle"
 version = "0.0.1"
-contract = "0.2.0"
+contract = "0.3.0"
 class = "product"
 default_enabled = false
 title_en = "Side gigs"
