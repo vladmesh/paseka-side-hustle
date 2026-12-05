@@ -2,30 +2,16 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use common::{NOW, call, fresh_store, request, run};
+use common::{NOW, call, fresh_store, ok, ready, refusal, run, sql};
 use paseka_plugin_side_hustle::store;
 use serde_json::{Value, json};
 
 const INGEST: &str = "side_hustle_ingest";
 
-fn ready(name: &str) -> PathBuf {
-    let dir = fresh_store(name);
-    assert_eq!(run(&request(&dir, "migrate"))["ok"], json!(true));
-    assert_eq!(run(&request(&dir, "seed"))["ok"], json!(true));
-    dir
-}
-
 fn ingest(dir: &Path, items: Value) -> Value {
-    let out = run(&call(dir, INGEST, json!({ "items": items })));
-    assert_eq!(out["ok"], json!(true), "{out}");
-    out["result"].clone()
-}
-
-fn refusal(out: &Value) -> &str {
-    assert_eq!(out["ok"], json!(false), "{out}");
-    out["refusal"]["code"].as_str().expect("refusal code")
+    ok(run(&call(dir, INGEST, json!({ "items": items }))))
 }
 
 fn item(source: &str, id: &str, title: &str, text: &str, budget: &str) -> Value {
@@ -33,13 +19,6 @@ fn item(source: &str, id: &str, title: &str, text: &str, budget: &str) -> Value 
         "source": source, "id": id, "title": title,
         "url": format!("https://gigs.example/{id}"), "text": text, "budget": budget
     })
-}
-
-fn sql(dir: &Path, statement: &str) {
-    store::open(dir)
-        .expect("store opens")
-        .execute_batch(statement)
-        .expect("statement runs");
 }
 
 /// `(from_state, to_state, why, at)` of a gig's events, oldest first.

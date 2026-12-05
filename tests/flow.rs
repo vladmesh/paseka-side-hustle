@@ -2,9 +2,9 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use common::{NOW, call, fresh_store, request, run};
+use common::{NOW, call, ok, ready, refusal, run, sql};
 use paseka_plugin_side_hustle::store;
 use serde_json::{Value, json};
 
@@ -12,33 +12,6 @@ const DRAFT: &str = "side_hustle_draft";
 const WAITING: &str = "side_hustle_waiting";
 const MARK: &str = "side_hustle_mark";
 const OUTBOX: &str = "side_hustle_outbox";
-
-fn ready(name: &str) -> PathBuf {
-    let dir = fresh_store(&format!("flow-{name}"));
-    assert_eq!(run(&request(&dir, "migrate"))["ok"], json!(true));
-    assert_eq!(run(&request(&dir, "seed"))["ok"], json!(true));
-    dir
-}
-
-fn sql(dir: &Path, statement: &str) {
-    store::open(dir)
-        .expect("store opens")
-        .execute_batch(statement)
-        .expect("statement runs");
-}
-
-fn ok(out: Value) -> Value {
-    assert_eq!(out["ok"], json!(true), "{out}");
-    out["result"].clone()
-}
-
-fn refusal(out: &Value) -> String {
-    assert_eq!(out["ok"], json!(false), "{out}");
-    out["refusal"]["code"]
-        .as_str()
-        .expect("refusal code")
-        .to_owned()
-}
 
 /// A call of `tool` with `send_policy` set and the logical day `day`.
 fn call_on(dir: &Path, tool: &str, args: Value, send_policy: &str, day: &str) -> Value {
