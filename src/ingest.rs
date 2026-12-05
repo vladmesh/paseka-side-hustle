@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::budget::{self, Pay, PayKind};
+use crate::gig::move_to;
 use crate::tools::{Ctx, Fail, internal, invalid};
 
 /// The most items one call takes.
@@ -241,25 +242,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
-}
-
-fn move_to(
-    tx: &Transaction<'_>,
-    gig: i64,
-    from: &str,
-    to: &str,
-    why: &str,
-    now: i64,
-) -> Result<(), Fail> {
-    tx.execute(
-        "UPDATE gig SET state = ?2, state_reason = ?3 WHERE id = ?1",
-        params![gig, to, why],
-    )?;
-    tx.execute(
-        "INSERT INTO gig_event (gig_id, at, from_state, to_state, why) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![gig, now, from, to, why],
-    )?;
-    Ok(())
 }
 
 /// Ingests `args.items`; answers the counts, the skipped items, the unmapped sources and the

@@ -1,6 +1,7 @@
 //! The program of the personal Paseka plugin `side_hustle`: one C12 `Request` in, one
-//! `Response` out. `migrate`, `seed` and `side_hustle_ingest` work; the other tools of the
-//! manifest answer `unavailable` until they are built (docs/spec.md).
+//! `Response` out. `migrate`, `seed`, `side_hustle_ingest`, `side_hustle_draft`,
+//! `side_hustle_outbox`, `side_hustle_mark` and `side_hustle_waiting` work; the other tools of
+//! the manifest answer `unavailable` until they are built (docs/spec.md).
 //!
 //! The C12 wire types are written here by hand: Paseka's `paseka-contracts` crate is not
 //! published, so a plugin outside the Paseka repository cannot depend on its generated types
@@ -8,6 +9,8 @@
 //! request is accepted and ignored, so a newer host's extra fields do not break it.
 
 pub mod budget;
+pub mod flow;
+pub mod gig;
 pub mod ingest;
 pub mod store;
 pub mod tools;
@@ -15,9 +18,9 @@ pub mod wire;
 
 use std::path::Path;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use tools::{Ctx, Fail, internal};
+use tools::{Ctx, Done, Fail, internal};
 use wire::{Op, Request, Response};
 
 /// The response to one request line.
@@ -31,23 +34,25 @@ pub fn handle_line(line: &str) -> Response {
 /// The response to `request`.
 pub fn handle(request: &Request) -> Response {
     match run(request) {
-        Ok(result) => Response::answered(result),
+        Ok(Done { result, events }) => Response::answered(result, events),
         Err(Fail { code, message }) => Response::refused(code, message),
     }
 }
 
-fn run(request: &Request) -> Result<Value, Fail> {
+fn run(request: &Request) -> Result<Done, Fail> {
     let mut conn = store::open(Path::new(&request.store)).map_err(internal)?;
     let package = Path::new(&request.package);
     match request.op {
         Op::Migrate => {
             let (from, to) = store::migrate(&mut conn, package).map_err(internal)?;
-            Ok(json!({"from": from, "to": to}))
+            Ok(Done::only(json!({"from": from, "to": to})))
         }
         Op::Seed => {
             let (platforms, keywords) =
                 store::seed(&mut conn, package, request.context.now).map_err(internal)?;
-            Ok(json!({"platforms_added": platforms, "keywords_added": keywords}))
+            Ok(Done::only(
+                json!({"platforms_added": platforms, "keywords_added": keywords}),
+            ))
         }
         Op::Call => {
             let tool = request
@@ -56,6 +61,9 @@ fn run(request: &Request) -> Result<Value, Fail> {
                 .ok_or_else(|| tools::invalid("a call names its tool"))?;
             let ctx = Ctx {
                 now: request.context.now,
+                day: &request.context.day,
+                ru: request.context.lang == "ru",
+                by_owner: request.face == "client",
                 settings: &request.settings,
             };
             let args = request.args.clone().unwrap_or_default();

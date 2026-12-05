@@ -99,7 +99,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{gig: {id, platform, title, url, state, draft_version}, asked?: {id, question, options}}"
+      "description": "{gig: {id, platform, title, url, state, draft_version}, asked?: {id, question, options}} - `asked` is present when the draft opened a question in «Ждёт вас»."
     }
   },
   "side_hustle_outbox": {
@@ -110,7 +110,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{items: [{gig_id, platform, channel, url, title, draft, extra}], cap_left}"
+      "description": "{items: [{gig_id, platform, channel, url, title, draft, extra}], cap_left} - the outbox gigs, oldest in the outbox first, at most `cap_left` of them; `cap_left` is `daily_send_cap` minus the gigs sent on the request's day, and `draft` is the latest version."
     }
   },
   "side_hustle_mark": {
@@ -147,7 +147,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{gig: {id, state, state_reason}, asked?: {id, question, options}}"
+      "description": "{gig: {id, state, state_reason}, asked?: {id, question, options}} - `asked` is the link question a `failed` mark opens; `sent` also emits `side_hustle.gig_sent`."
     }
   },
   "side_hustle_feed": {
@@ -246,7 +246,8 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "id"
+            "id",
+            "option"
           ],
           "properties": {
             "id": {
@@ -256,10 +257,8 @@
               ]
             },
             "option": {
-              "type": "string"
-            },
-            "text": {
-              "type": "string"
+              "type": "string",
+              "description": "One of the question's options, in English or Russian."
             }
           }
         }
