@@ -44,10 +44,12 @@
                   "number",
                   "string",
                   "null"
-                ]
+                ],
+                "description": "Unix seconds, or an ISO 8601 date with an optional time and offset; any other text is an unknown date."
               },
               "budget": {
-                "type": "string"
+                "type": "string",
+                "description": "Free text such as `$40-60/hr` or `$500 - $1,500`, parsed into `pay_kind` and USD cents. A currency other than USD, or EUR without `eur_usd`, is pay `unknown`."
               },
               "extra": {
                 "type": "object",
@@ -55,12 +57,17 @@
               }
             }
           }
+        },
+        "eur_usd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "USD per EUR, used to convert an EUR budget. Without it an EUR budget is pay `unknown`; it is never guessed."
         }
       }
     },
     "output": {
       "type": "object",
-      "description": "{added, duplicates, skipped: [{source, id, why}], unknown_source: [source], need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}]}"
+      "description": "{added, duplicates, skipped: [{source, id, why}], unknown_source: [source], need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}]} - `skipped` holds the items of a platform that is off and the gigs scored below `min_score`; `need_draft` holds the gigs at or above it, except on a `notify_only` platform."
     }
   },
   "side_hustle_draft": {

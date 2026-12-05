@@ -1,19 +1,23 @@
 //! The program of the personal Paseka plugin `side_hustle`: one C12 `Request` in, one
-//! `Response` out. Version 0.0.1 is the skeleton: `migrate` and `seed` work and every tool
-//! answers `unavailable` until the MVP sprint fills it in (docs/spec.md).
+//! `Response` out. `migrate`, `seed` and `side_hustle_ingest` work; the other tools of the
+//! manifest answer `unavailable` until they are built (docs/spec.md).
 //!
 //! The C12 wire types are written here by hand: Paseka's `paseka-contracts` crate is not
 //! published, so a plugin outside the Paseka repository cannot depend on its generated types
 //! (docs/plugin-dx-notes.md). Only the fields this program reads are typed; the rest of a
 //! request is accepted and ignored, so a newer host's extra fields do not break it.
 
+pub mod budget;
+pub mod ingest;
 pub mod store;
+pub mod tools;
 pub mod wire;
 
 use std::path::Path;
 
 use serde_json::{Value, json};
 
+use tools::{Ctx, Fail, internal};
 use wire::{Op, Request, Response};
 
 /// The response to one request line.
@@ -28,12 +32,11 @@ pub fn handle_line(line: &str) -> Response {
 pub fn handle(request: &Request) -> Response {
     match run(request) {
         Ok(result) => Response::answered(result),
-        Err((code, message)) => Response::refused(code, message),
+        Err(Fail { code, message }) => Response::refused(code, message),
     }
 }
 
-fn run(request: &Request) -> Result<Value, (&'static str, String)> {
-    let internal = |e: String| ("internal", e);
+fn run(request: &Request) -> Result<Value, Fail> {
     let mut conn = store::open(Path::new(&request.store)).map_err(internal)?;
     let package = Path::new(&request.package);
     match request.op {
@@ -50,17 +53,13 @@ fn run(request: &Request) -> Result<Value, (&'static str, String)> {
             let tool = request
                 .tool
                 .as_deref()
-                .ok_or_else(|| ("invalid", "a call names its tool".to_owned()))?;
-            if store::version(&conn).map_err(internal)? == 0 {
-                return Err((
-                    "unavailable",
-                    "the store is not migrated; enable the plugin again".to_owned(),
-                ));
-            }
-            Err((
-                "unavailable",
-                format!("{tool} is not implemented in 0.0.1 (the MVP sprint adds it)"),
-            ))
+                .ok_or_else(|| tools::invalid("a call names its tool"))?;
+            let ctx = Ctx {
+                now: request.context.now,
+                settings: &request.settings,
+            };
+            let args = request.args.clone().unwrap_or_default();
+            tools::call(&mut conn, &ctx, tool, &args)
         }
     }
 }

@@ -27,6 +27,7 @@ CREATE TABLE gig (
     pay_min_cents INTEGER,                        -- USD cents; NULL when unknown
     pay_max_cents INTEGER,
     posted_at     INTEGER,                        -- Unix seconds; NULL when unknown
+    extra         TEXT NOT NULL DEFAULT '{}',     -- the digest item's `extra` object as given
     found_at      INTEGER NOT NULL,
     score         INTEGER,
     score_reasons TEXT NOT NULL DEFAULT '[]',     -- JSON array of short reasons

@@ -10,9 +10,9 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.0.1 skeleton.** The package, the store's schema and seed, and the program's `migrate`
-and `seed` work. Every tool answers `unavailable` until the MVP sprint fills it in. The spec is
-[docs/spec.md](docs/spec.md).
+Status: **0.0.1, in progress.** The package, the store's schema and seed, the program's `migrate`
+and `seed`, and the tool `side_hustle_ingest` work. The other tools answer `unavailable` until the
+MVP sprint fills them in. The spec is [docs/spec.md](docs/spec.md).
 
 | Platform | Mode | Why |
 |---|---|---|
