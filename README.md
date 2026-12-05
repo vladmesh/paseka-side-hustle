@@ -11,8 +11,9 @@ given a draft reply. Then one of three things happens:
 Nothing is sent without your tap until you switch sending to immediate.
 
 Status: **0.0.1, in progress.** The package, the store's schema and seed, the program's `migrate`
-and `seed`, and the tool `side_hustle_ingest` work. The other tools answer `unavailable` until the
-MVP sprint fills them in. The spec is [docs/spec.md](docs/spec.md).
+and `seed`, and the tools `side_hustle_ingest`, `side_hustle_draft`, `side_hustle_outbox`,
+`side_hustle_mark` and `side_hustle_waiting` work. `side_hustle_feed`, `side_hustle_day` and
+`side_hustle_platforms` answer `unavailable` until the MVP sprint fills them in. The spec is [docs/spec.md](docs/spec.md).
 
 | Platform | Mode | Why |
 |---|---|---|

@@ -189,6 +189,17 @@ skill, without a message to the owner.
 **Ask:** state in the schema that `settings` holds every `[[setting]]` of the manifest, the
 default when the owner set none.
 
+### 12. A «Ждёт вас» option has no stable key (low)
+
+- `WaitingEntry.options` are strings "in the owner's language", and the dashboard answers with the
+  string it showed (`{answer: {id, option}}` in `views.js`).
+- The host asks the list in one language and the assistant may answer in another, so the plugin
+  cannot know which text comes back. This plugin accepts each option in both languages and maps
+  it to its action itself.
+- A wording change of an option breaks the answers to questions asked before it.
+
+**Ask:** an optional stable key per option (`{key, text}`), sent back as the answer.
+
 ## Issues in ummanu (product `ulei`)
 
 | # | Gap | Priority | Issue |
@@ -204,3 +215,4 @@ default when the owner set none.
 | 9 | Host eval harness for outside plugins | P3 | `issue:5ce07c4b63f72d6a722c` |
 | 10 | Plugin author guide | P3 | `issue:6d7d373d0db8969793b8` |
 | 11 | Which settings a request carries | P3 | not filed yet |
+| 12 | Stable keys for «Ждёт вас» options | P3 | not filed yet |

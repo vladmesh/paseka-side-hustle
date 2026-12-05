@@ -3,7 +3,8 @@
 - Read `docs/spec.md` first; it is the MVP's definition of done. `docs/platforms.md` holds the
   platform rules: never raise a platform's `max_mode`.
 - Write English everywhere: code, comments, docs, commit messages and branch names. Russian goes
-  only into the `_ru` texts of `package/plugin.toml`, the `ru` keys of views, and Russian-input
+  only into the `_ru` texts of `package/plugin.toml`, the `ru` keys of views, the Russian question
+  and option texts of «Ждёт вас» in `src/gig.rs` (rendered by `context.lang`), and Russian-input
   test fixtures.
 - No secrets and no personal data: no names, emails, phone numbers, addresses or account ids of
   real people. Every fixture is fictional.

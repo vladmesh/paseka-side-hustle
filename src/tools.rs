@@ -4,7 +4,8 @@ use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::{ingest, store};
+use crate::wire::EventOut;
+use crate::{flow, ingest, store};
 
 /// The tools of `package/plugin.toml`.
 pub const TOOLS: [&str; 8] = [
@@ -35,6 +36,22 @@ pub fn invalid(message: impl Into<String>) -> Fail {
     }
 }
 
+/// A `not_found` refusal.
+pub fn not_found(message: impl Into<String>) -> Fail {
+    Fail {
+        code: "not_found",
+        message: message.into(),
+    }
+}
+
+/// A `conflict` refusal.
+pub fn conflict(message: impl Into<String>) -> Fail {
+    Fail {
+        code: "conflict",
+        message: message.into(),
+    }
+}
+
 /// An `internal` refusal.
 pub fn internal(message: impl Into<String>) -> Fail {
     Fail {
@@ -49,17 +66,46 @@ impl From<rusqlite::Error> for Fail {
     }
 }
 
-/// The request's clock and the owner's settings as a tool sees them.
+/// A tool's answer and the events of its change.
+#[derive(Debug, Clone)]
+pub struct Done {
+    /// The answer.
+    pub result: Value,
+    /// The events to deliver.
+    pub events: Vec<EventOut>,
+}
+
+impl Done {
+    /// An answer without events.
+    pub fn only(result: Value) -> Self {
+        Self {
+            result,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// The request's clock, day, language, caller and the owner's settings as a tool sees them.
 #[derive(Debug, Clone)]
 pub struct Ctx<'a> {
     /// The host's time, Unix seconds.
     pub now: i64,
+    /// The logical day `YYYY-MM-DD`.
+    pub day: &'a str,
+    /// Whether the asked language is Russian (else English).
+    pub ru: bool,
+    /// Whether the owner made the call (face `client`), not the assistant.
+    pub by_owner: bool,
     /// The owner's settings, key to text; the host sends every setting, defaults included.
     pub settings: &'a Map<String, Value>,
 }
 
 impl Ctx<'_> {
-    fn setting(&self, key: &str) -> Result<&str, Fail> {
+    /// The setting `key` as text.
+    ///
+    /// # Errors
+    /// `invalid` when it is missing or not text.
+    pub fn setting(&self, key: &str) -> Result<&str, Fail> {
         self.settings
             .get(key)
             .ok_or_else(|| invalid(format!("setting {key} is missing")))?
@@ -112,7 +158,7 @@ pub fn call(
     ctx: &Ctx<'_>,
     tool: &str,
     args: &Map<String, Value>,
-) -> Result<Value, Fail> {
+) -> Result<Done, Fail> {
     if !TOOLS.contains(&tool) {
         return Err(Fail {
             code: "unknown_tool",
@@ -126,7 +172,11 @@ pub fn call(
         });
     }
     match tool {
-        "side_hustle_ingest" => ingest::ingest(conn, ctx, &parse(args)?),
+        "side_hustle_ingest" => ingest::ingest(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_draft" => flow::draft(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_outbox" => flow::outbox(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_mark" => flow::mark(conn, ctx, &parse(args)?),
+        "side_hustle_waiting" => flow::waiting(conn, ctx, &parse(args)?).map(Done::only),
         other => Err(Fail {
             code: "unavailable",
             message: format!("{other} is not built yet"),

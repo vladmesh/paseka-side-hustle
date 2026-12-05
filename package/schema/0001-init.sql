@@ -34,11 +34,13 @@ CREATE TABLE gig (
     state         TEXT NOT NULL CHECK (state IN ('found', 'scored', 'drafted', 'confirm_send',
                       'outbox', 'waiting_owner', 'sent', 'applied_by_owner', 'skipped', 'failed')),
     state_reason  TEXT NOT NULL DEFAULT '',
-    sent_ref      TEXT,
+    sent_ref      TEXT,                           -- the channel's reference of the sent reply
+    sent_day      TEXT,                           -- the logical day YYYY-MM-DD of the send
     UNIQUE (platform, external_id)
 );
 
 CREATE INDEX gig_state ON gig (state, found_at);
+CREATE INDEX gig_sent_day ON gig (sent_day);
 
 CREATE TABLE draft (
     gig_id     INTEGER NOT NULL REFERENCES gig(id),
@@ -61,9 +63,8 @@ CREATE TABLE gig_event (
 CREATE TABLE waiting (
     id          INTEGER PRIMARY KEY,
     gig_id      INTEGER NOT NULL REFERENCES gig(id),
+    -- The question and its options are written from the kind and the gig in the asked language.
     kind        TEXT NOT NULL CHECK (kind IN ('confirm_send', 'apply_by_hand')),
-    question    TEXT NOT NULL,
-    options     TEXT NOT NULL,                    -- JSON array of option texts
     created_at  INTEGER NOT NULL,
     answered_at INTEGER,
     answer      TEXT

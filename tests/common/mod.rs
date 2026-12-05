@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use paseka_plugin_side_hustle::handle_line;
+use paseka_plugin_side_hustle::{handle_line, store};
 use serde_json::{Value, json};
 
 /// The time of every synthetic request, Unix seconds.
@@ -54,4 +54,32 @@ pub fn call(store: &Path, tool: &str, args: Value) -> Value {
 
 pub fn run(request: &Value) -> Value {
     serde_json::to_value(handle_line(&request.to_string())).expect("response serializes")
+}
+
+/// A fresh store, migrated and seeded.
+pub fn ready(name: &str) -> PathBuf {
+    let dir = fresh_store(name);
+    assert_eq!(run(&request(&dir, "migrate"))["ok"], json!(true));
+    assert_eq!(run(&request(&dir, "seed"))["ok"], json!(true));
+    dir
+}
+
+/// Runs `statement` on the store in `dir`.
+pub fn sql(dir: &Path, statement: &str) {
+    store::open(dir)
+        .expect("store opens")
+        .execute_batch(statement)
+        .expect("statement runs");
+}
+
+/// The result of a successful response.
+pub fn ok(out: Value) -> Value {
+    assert_eq!(out["ok"], json!(true), "{out}");
+    out["result"].clone()
+}
+
+/// The refusal code of a refused response.
+pub fn refusal(out: &Value) -> &str {
+    assert_eq!(out["ok"], json!(false), "{out}");
+    out["refusal"]["code"].as_str().expect("refusal code")
 }

@@ -94,14 +94,14 @@ pub struct Response {
 }
 
 impl Response {
-    /// A successful answer without events.
-    pub fn answered(result: Value) -> Self {
+    /// A successful answer and the events of its change, if any.
+    pub fn answered(result: Value, events: Vec<EventOut>) -> Self {
         Self {
             r#type: "response",
             ok: true,
             result: Some(result),
             refusal: None,
-            events: None,
+            events: (!events.is_empty()).then_some(events),
         }
     }
 
