@@ -181,13 +181,13 @@ skill, without a message to the owner.
 
 | # | Gap | Priority | Issue |
 |---|---|---|---|
-| 1 | Install a personal or third-party plugin | P1 | see REPORT of hive card h_7f978e7a |
-| 2 | Plugin SDK crate | P2 | |
-| 3 | `paseka plugin check` | P2 | |
-| 4 | Hyphen in a plugin name breaks `<name>_waiting` | P2 | |
-| 5 | C12 compatibility for outside plugins | P2 | |
-| 6 | Links and copy in view components | P1 | |
-| 7 | Plugin → assistant wake-up | P1 | |
-| 8 | Free-text setting type | P3 | |
-| 9 | Host eval harness for outside plugins | P3 | |
-| 10 | Plugin author guide | P3 | |
+| 1 | Install a personal or third-party plugin | P1 | `issue:03df00bb439897007e15` |
+| 2 | Plugin SDK crate | P2 | `issue:52cc5d48c6cb03f28a3b` |
+| 3 | `paseka plugin check` | P2 | `issue:ab7828be2281c1ba7b3a` |
+| 4 | Hyphen in a plugin name breaks `<name>_waiting` | P2 | `issue:0b2f09f477f23e01d9d3` |
+| 5 | C12 compatibility for outside plugins | P2 | `issue:d9bad2e93311328b363c` |
+| 6 | Links and copy in view components | P1 | `issue:30461cf0b280039eb996` |
+| 7 | Plugin → assistant wake-up | P1 | `issue:a7837e4928922876fd93` |
+| 8 | Free-text setting type | P3 | `issue:6398cdf939f3a16791eb` |
+| 9 | Host eval harness for outside plugins | P3 | `issue:5ce07c4b63f72d6a722c` |
+| 10 | Plugin author guide | P3 | `issue:6d7d373d0db8969793b8` |
