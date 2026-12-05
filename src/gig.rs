@@ -50,17 +50,18 @@ pub fn load(conn: &Connection, id: i64) -> Result<Gig, Fail> {
     .ok_or_else(|| not_found(format!("no gig {id}")))
 }
 
-/// Moves `gig` from `from` to `to` with `why`, and writes its `gig_event` row.
+/// Moves `gig` from `from` to `to` with `why`, and writes its `gig_event` row at the request's
+/// time and logical day.
 ///
 /// # Errors
 /// `internal` when the gig is not in `from`, or a store failure.
 pub fn move_to(
     conn: &Connection,
+    ctx: &Ctx<'_>,
     gig: i64,
     from: &str,
     to: &str,
     why: &str,
-    now: i64,
 ) -> Result<(), Fail> {
     let changed = conn.execute(
         "UPDATE gig SET state = ?3, state_reason = ?4 WHERE id = ?1 AND state = ?2",
@@ -70,8 +71,9 @@ pub fn move_to(
         return Err(internal(format!("gig {gig} is not {from}")));
     }
     conn.execute(
-        "INSERT INTO gig_event (gig_id, at, from_state, to_state, why) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![gig, now, from, to, why],
+        "INSERT INTO gig_event (gig_id, at, day, from_state, to_state, why)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![gig, ctx.now, ctx.day, from, to, why],
     )?;
     Ok(())
 }

@@ -112,7 +112,11 @@ struct SeedPlatform {
 
 const MODES: [&str; 3] = ["notify_only", "draft_and_link", "auto_send"];
 
-fn rank(mode: &str) -> Result<usize, String> {
+/// The strength of `mode`: `notify_only` < `draft_and_link` < `auto_send`.
+///
+/// # Errors
+/// An unknown mode.
+pub fn rank(mode: &str) -> Result<usize, String> {
     MODES
         .iter()
         .position(|m| *m == mode)

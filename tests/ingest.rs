@@ -95,6 +95,36 @@ fn arguments_outside_the_input_schema_are_invalid() {
 }
 
 #[test]
+fn posted_and_extra_outside_their_types_are_invalid() {
+    let dir = ready("posted-extra");
+    let with = |field: &str, value: Value| {
+        let mut one = item("himalayas", "h-1", "Rust tool", "", "");
+        one[field] = value;
+        json!({ "items": [one] })
+    };
+    for args in [
+        with("posted", json!(true)),
+        with("posted", json!([1_796_500_000])),
+        with("posted", json!({"at": "2026-12-01"})),
+        with("extra", json!(null)),
+        with("extra", json!("acme-fict")),
+        with("extra", json!(["acme-fict"])),
+    ] {
+        let out = run(&call(&dir, INGEST, args.clone()));
+        assert_eq!(refusal(&out), "invalid", "{args}");
+    }
+    for posted in [
+        json!(null),
+        json!(1_796_500_000),
+        json!("2026-12-01T09:30:00Z"),
+    ] {
+        let out = run(&call(&dir, INGEST, with("posted", posted.clone())));
+        assert_eq!(out["ok"], json!(true), "posted {posted}: {out}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_malformed_setting_is_invalid() {
     let dir = ready("settings");
     for (key, value) in [("rate_usd_h", "fifty"), ("min_score", "4.5")] {

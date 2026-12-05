@@ -32,6 +32,15 @@ fn budgets_parse_into_pay_kind_and_usd_cents() {
         ("$30 - 250 AUD", None, Pay::UNKNOWN),
         ("40-60/hr", None, Pay::UNKNOWN),
         ("$5,000/month", None, Pay::UNKNOWN),
+        ("Team of 5, $40-60/hr", None, pay(Hourly, 4_000, 6_000)),
+        ("3 devs, 50 USD per hour", None, pay(Hourly, 5_000, 5_000)),
+        (
+            "Budget for 2 pages: 300€",
+            Some(1.1),
+            pay(Fixed, 33_000, 33_000),
+        ),
+        ("Phase 2 of 3, $1.5k", None, pay(Fixed, 150_000, 150_000)),
+        ("12 screens, rate open", None, Pay::UNKNOWN),
     ];
     for (text, eur_usd, want) in table {
         assert_eq!(budget::parse(text, *eur_usd), *want, "budget {text:?}");

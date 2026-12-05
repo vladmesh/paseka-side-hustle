@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::wire::EventOut;
-use crate::{flow, ingest, store};
+use crate::{feed, flow, ingest, platforms, store};
 
 /// The tools of `package/plugin.toml`.
 pub const TOOLS: [&str; 8] = [
@@ -151,8 +151,8 @@ pub fn parse<T: DeserializeOwned>(args: &Map<String, Value>) -> Result<T, Fail> 
 /// Runs `tool` with `args` over the migrated store.
 ///
 /// # Errors
-/// `unknown_tool` for a tool outside the manifest, `unavailable` before `migrate` or for a tool
-/// not built yet, else the tool's own refusal.
+/// `unknown_tool` for a tool outside the manifest, `unavailable` before `migrate`, else the
+/// tool's own refusal.
 pub fn call(
     conn: &mut Connection,
     ctx: &Ctx<'_>,
@@ -176,10 +176,10 @@ pub fn call(
         "side_hustle_draft" => flow::draft(conn, ctx, &parse(args)?).map(Done::only),
         "side_hustle_outbox" => flow::outbox(conn, ctx, &parse(args)?).map(Done::only),
         "side_hustle_mark" => flow::mark(conn, ctx, &parse(args)?),
+        "side_hustle_feed" => feed::feed(conn, &parse(args)?).map(Done::only),
+        "side_hustle_day" => feed::day(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_platforms" => platforms::platforms(conn, &parse(args)?).map(Done::only),
         "side_hustle_waiting" => flow::waiting(conn, ctx, &parse(args)?).map(Done::only),
-        other => Err(Fail {
-            code: "unavailable",
-            message: format!("{other} is not built yet"),
-        }),
+        other => Err(internal(format!("{other} is in TOOLS without a handler"))),
     }
 }

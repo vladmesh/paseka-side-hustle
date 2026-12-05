@@ -41,7 +41,7 @@ pub struct Item {
     #[serde(default)]
     budget: String,
     #[serde(default)]
-    extra: Option<Map<String, Value>>,
+    extra: Map<String, Value>,
 }
 
 struct Platform {
@@ -73,6 +73,15 @@ fn check(args: &Args) -> Result<(), Fail> {
             if value.is_empty() {
                 return Err(invalid(format!("items[{i}].{field} is empty")));
             }
+        }
+        if item
+            .posted
+            .as_ref()
+            .is_some_and(|p| !(p.is_number() || p.is_string() || p.is_null()))
+        {
+            return Err(invalid(format!(
+                "items[{i}].posted is a number, a text or null"
+            )));
         }
     }
     Ok(())
@@ -254,6 +263,10 @@ pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value
     let rate_cents = ctx.decimal_cents("rate_usd_h")?;
     let min_score = ctx.int("min_score")?;
     let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO ingest_run (day, at) VALUES (?1, ?2)",
+        params![ctx.day, ctx.now],
+    )?;
     let platforms = platforms(&tx)?;
     let keywords = keywords(&tx)?;
     let mut added = 0;
@@ -288,7 +301,7 @@ pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value
             continue;
         }
         let pay = budget::parse(&item.budget, args.eur_usd);
-        let extra = Value::Object(item.extra.clone().unwrap_or_default()).to_string();
+        let extra = Value::Object(item.extra.clone()).to_string();
         let found_why = format!("from {}", item.source);
         tx.execute(
             "INSERT INTO gig (platform, external_id, url, title, body, budget_text, pay_kind,
@@ -312,9 +325,9 @@ pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value
         )?;
         let gig = tx.last_insert_rowid();
         tx.execute(
-            "INSERT INTO gig_event (gig_id, at, from_state, to_state, why)
-             VALUES (?1, ?2, NULL, 'found', ?3)",
-            params![gig, ctx.now, found_why],
+            "INSERT INTO gig_event (gig_id, at, day, from_state, to_state, why)
+             VALUES (?1, ?2, ?3, NULL, 'found', ?4)",
+            params![gig, ctx.now, ctx.day, found_why],
         )?;
         added += 1;
 
@@ -329,10 +342,10 @@ pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value
         } else {
             format!("score {points}: {}", reasons.join("; "))
         };
-        move_to(&tx, gig, "found", "scored", &summary, ctx.now)?;
+        move_to(&tx, ctx, gig, "found", "scored", &summary)?;
         if points < min_score {
             let why = format!("{summary}; below min_score {min_score}");
-            move_to(&tx, gig, "scored", "skipped", &why, ctx.now)?;
+            move_to(&tx, ctx, gig, "scored", "skipped", &why)?;
             skipped.push(json!({"source": item.source, "id": item.id, "why": why}));
         } else if platform.mode != "notify_only" {
             need_draft.push(json!({

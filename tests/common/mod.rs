@@ -83,3 +83,10 @@ pub fn refusal(out: &Value) -> &str {
     assert_eq!(out["ok"], json!(false), "{out}");
     out["refusal"]["code"].as_str().expect("refusal code")
 }
+
+/// `request` on the logical day `day` at the time `now`.
+pub fn on(mut request: Value, day: &str, now: i64) -> Value {
+    request["context"]["day"] = json!(day);
+    request["context"]["now"] = json!(now);
+    request
+}

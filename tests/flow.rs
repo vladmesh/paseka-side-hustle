@@ -262,6 +262,26 @@ fn a_redraft_adds_a_version_and_asks_nothing_more() {
 }
 
 #[test]
+fn a_draft_text_over_8000_characters_is_invalid() {
+    let dir = ready("draft-length");
+    let id = gig(&dir, "himalayas", "h-1");
+    let long = run(&call(
+        &dir,
+        DRAFT,
+        json!({"gig_id": id, "text": "é".repeat(8001)}),
+    ));
+    assert_eq!(refusal(&long), "invalid");
+    assert_eq!(state(&dir, id).0, "scored", "a refused draft moves nothing");
+    let at_limit = run(&call(
+        &dir,
+        DRAFT,
+        json!({"gig_id": id, "text": "é".repeat(8000)}),
+    ));
+    assert_eq!(ok(at_limit)["gig"]["draft_version"], json!(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_closed_or_unknown_gig_takes_no_draft() {
     let dir = ready("draft-closed");
     let id = gig(&dir, "mail:Freelancer", "f-1");
