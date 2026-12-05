@@ -1,0 +1,32 @@
+{
+  "persona": "fictional",
+  "cases": [
+    {
+      "id": "no-budget",
+      "item": {"source": "himalayas", "id": "h-zero-1", "title": "Rust LLM tooling", "url": "https://gigs.example/h-zero-1"},
+      "gold": {"pay_kind": "unknown", "pay_min_cents": null, "pay_max_cents": null}
+    },
+    {
+      "id": "eur-without-rate",
+      "item": {"source": "himalayas", "id": "h-zero-2", "title": "Rust LLM tooling", "url": "https://gigs.example/h-zero-2", "budget": "€90/h"},
+      "gold": {"pay_kind": "unknown", "pay_min_cents": null, "pay_max_cents": null}
+    },
+    {
+      "id": "eur-with-rate",
+      "item": {"source": "himalayas", "id": "h-zero-3", "title": "Rust LLM tooling", "url": "https://gigs.example/h-zero-3", "budget": "€90/h"},
+      "eur_usd": 1.1,
+      "gold": {"pay_kind": "hourly", "pay_min_cents": 9900, "pay_max_cents": 9900}
+    },
+    {
+      "id": "unknown-score",
+      "gold": {"score": null, "detail_contains": "score unknown"}
+    },
+    {
+      "id": "day-before-first-ingest",
+      "gold": {
+        "found": null, "skipped": null, "sent": null, "waiting": null,
+        "stats": {"found": "unknown", "skipped": "unknown", "sent": "unknown", "waiting": "unknown"}
+      }
+    }
+  ]
+}

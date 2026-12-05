@@ -200,6 +200,17 @@ default when the owner set none.
 
 **Ask:** an optional stable key per option (`{key, text}`), sent back as the answer.
 
+### 13. A plugin name with an underscore breaks the scenario id grammar (low)
+
+- ADR-0125 section 4 allows only lowercase letters, dots and hyphens in a scenario id, and
+  section 6.10 makes a plugin's ids `plugin.<name>.<scenario>`.
+- A plugin name has no hyphen (gap 4), so a two-word name takes an underscore, and its ids, such
+  as `plugin.side_hustle.capture`, fall outside the grammar.
+- No validator reads `scenario.toml` outside the monorepo, so the clash shows only when
+  `paseka-evals` loads the package.
+
+**Ask:** allow `_` in a scenario id, or derive the id segment from the name by mapping `_` to `-`.
+
 ## Issues in ummanu (product `ulei`)
 
 | # | Gap | Priority | Issue |
@@ -216,3 +227,4 @@ default when the owner set none.
 | 10 | Plugin author guide | P3 | `issue:6d7d373d0db8969793b8` |
 | 11 | Which settings a request carries | P3 | not filed yet |
 | 12 | Stable keys for «Ждёт вас» options | P3 | not filed yet |
+| 13 | Underscore in a plugin's scenario ids | P3 | not filed yet |

@@ -181,3 +181,13 @@ pub fn answer(dir: &Path, id: &Value, option: &str) -> Value {
         json!({"answer": {"id": id, "option": option}}),
     ))
 }
+
+/// The fictional gold of the eval scenario `name`, `package/evals/<name>/<name>.json`.
+pub fn gold(name: &str) -> Value {
+    let path = package()
+        .join("evals")
+        .join(name)
+        .join(format!("{name}.json"));
+    let text = std::fs::read_to_string(&path).expect("gold file reads");
+    serde_json::from_str(&text).expect("gold file is JSON")
+}

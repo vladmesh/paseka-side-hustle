@@ -1,0 +1,10 @@
+id = "plugin.side_hustle.capture"
+title = "Digest items become feed gigs with their platform, score and state"
+tags = ["plugin", "plugin:side_hustle", "quick"]
+needs = "installed"
+target = ["container", "vm"]
+model = "none"
+seed = 41201
+timeout_s = 600
+# gold: capture.json; the mechanical assertions run in CI as the Rust test
+# `tests/evals.rs::the_capture_gold_lands_on_its_platform_score_and_state`

@@ -11,8 +11,8 @@ given a draft reply. Then one of three things happens:
 Nothing is sent without your tap until you switch sending to immediate.
 
 Status: **0.0.1, in progress.** The package, the store's schema and seed, the program's `migrate`
-and `seed`, and all eight tools work. The assistant's skill and the evals are still to come. The
-spec is [docs/spec.md](docs/spec.md).
+and `seed`, all eight tools, the assistant's skill and the evals are in place. The spec is
+[docs/spec.md](docs/spec.md).
 
 | Platform | Mode | Why |
 |---|---|---|
@@ -35,6 +35,8 @@ the Paseka repository was like.
 - `contracts/c12-plugin.schema.json` is the C12 schema, vendored from `pasekahq/paseka` at
   `601b583f`.
 - `ci/check_package.py` checks the package against that schema and the host's conventions.
+- `tools/digest_to_ingest.py` turns the job-pipeline digest's `items.jsonl` after a cursor into
+  `side_hustle_ingest` calls; the assistant runs it after each digest run.
 
 ## Check
 
@@ -43,6 +45,7 @@ cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 python3 ci/check_package.py
+python3 -m unittest discover -s tools -p "test_*.py"
 ```
 
 ## Install
