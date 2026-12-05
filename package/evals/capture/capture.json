@@ -1,0 +1,51 @@
+{
+  "persona": "fictional",
+  "settings": {"rate_usd_h": "50", "send_policy": "confirm_each", "min_score": "4", "daily_send_cap": "5"},
+  "items": [
+    {
+      "source": "himalayas", "id": "h-cap-1", "title": "Senior Rust engineer for an LLM evals platform",
+      "url": "https://gigs.example/h-cap-1", "text": "Contract, remote, long-term.",
+      "posted": "2026-12-04T08:00:00Z", "budget": "$60-80/hr",
+      "extra": {"company_slug": "acme-fict", "job_slug": "senior-rust-llm-evals"}
+    },
+    {
+      "source": "mail:Freelancer", "id": "f-cap-2", "title": "Python FastAPI backend fixes",
+      "url": "https://gigs.example/f-cap-2", "text": "Short task.", "posted": null, "budget": "$15-25/hr"
+    },
+    {
+      "source": "mail:Freelancer", "id": "f-cap-3", "title": "Claude MCP server in Python",
+      "url": "https://gigs.example/f-cap-3", "text": "Build an MCP server for a fictional team.",
+      "posted": 1796400000, "budget": "$500 - $1,500"
+    },
+    {
+      "source": "mail:Himalayas", "id": "h-cap-4", "title": "Logo design",
+      "url": "https://gigs.example/h-cap-4", "text": "One-off."
+    },
+    {
+      "source": "mail:Elsewhere", "id": "e-cap-5", "title": "Anything at all",
+      "url": "https://gigs.example/e-cap-5"
+    },
+    {
+      "source": "mail:Himalayas", "id": "h-cap-1", "title": "Senior Rust engineer, reposted",
+      "url": "https://gigs.example/h-cap-1-repost", "budget": "$10/hr"
+    },
+    {
+      "source": "himalayas", "id": "h-cap-6", "title": "AI agent with LangGraph",
+      "url": "https://gigs.example/h-cap-6", "text": "Agentic workflows and RAG.", "budget": "€90/h",
+      "extra": {"company_slug": "fict-labs", "job_slug": "ai-agent-langgraph"}
+    }
+  ],
+  "gold": {
+    "added": 5,
+    "duplicates": 1,
+    "unknown_source": ["mail:Elsewhere"],
+    "need_draft": ["https://gigs.example/f-cap-3", "https://gigs.example/h-cap-1", "https://gigs.example/h-cap-6"],
+    "gigs": [
+      {"url": "https://gigs.example/f-cap-2", "platform": "freelancer_com", "score": 2, "state": "skipped"},
+      {"url": "https://gigs.example/f-cap-3", "platform": "freelancer_com", "score": 7, "state": "scored"},
+      {"url": "https://gigs.example/h-cap-1", "platform": "himalayas", "score": 11, "state": "scored"},
+      {"url": "https://gigs.example/h-cap-4", "platform": "himalayas", "score": 0, "state": "skipped"},
+      {"url": "https://gigs.example/h-cap-6", "platform": "himalayas", "score": 12, "state": "scored"}
+    ]
+  }
+}

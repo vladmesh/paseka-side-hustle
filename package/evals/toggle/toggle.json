@@ -1,0 +1,25 @@
+{
+  "persona": "fictional",
+  "items": [
+    {
+      "source": "himalayas", "id": "h-tog-1", "title": "Rust LLM evals harness",
+      "url": "https://gigs.example/h-tog-1", "text": "Remote contract.", "budget": "$60-80/hr",
+      "extra": {"company_slug": "acme-fict", "job_slug": "rust-llm-evals-harness"}
+    },
+    {
+      "source": "mail:Freelancer", "id": "f-tog-2", "title": "Logo design",
+      "url": "https://gigs.example/f-tog-2", "text": "One-off."
+    }
+  ],
+  "steps": [
+    {"do": "enable", "gold": {"tools": "listed"}},
+    {"do": "ingest", "gold": {"added": 2}},
+    {"do": "disable", "gold": {"tools": "absent", "call": "unavailable", "store": "kept"}},
+    {"do": "enable", "gold": {"tools": "listed"}},
+    {"do": "feed", "gold": {"items": [
+      {"url": "https://gigs.example/f-tog-2", "platform": "freelancer_com", "score": 0, "state": "skipped"},
+      {"url": "https://gigs.example/h-tog-1", "platform": "himalayas", "score": 9, "state": "scored"}
+    ]}},
+    {"do": "ingest", "gold": {"added": 0, "duplicates": 2}}
+  ]
+}

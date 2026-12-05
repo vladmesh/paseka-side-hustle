@@ -1,0 +1,9 @@
+id = "plugin.side_hustle.toggle"
+title = "On, gigs, off with the data kept, on again with the same gigs"
+tags = ["plugin", "plugin:side_hustle", "quick", "gated"]
+needs = "installed"
+target = ["container", "vm"]
+model = "none"
+seed = 41202
+timeout_s = 600
+# gold: toggle.json; gated until a host harness runs an outside package (docs/plugin-dx-notes.md, gap 9)

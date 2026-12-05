@@ -1,0 +1,12 @@
+id = "plugin.side_hustle.zeros"
+title = "Unknown pay and an unknown score are null, never 0"
+tags = ["plugin", "plugin:side_hustle", "zero", "quick"]
+needs = "installed"
+target = ["container", "vm"]
+model = "none"
+seed = 41203
+timeout_s = 600
+# gold: zeros.json; the mechanical assertions run in CI as the Rust tests
+# `tests/ingest.rs::an_eur_budget_converts_only_with_the_calls_rate`,
+# `tests/feed.rs::the_feed_shows_an_unknown_score_as_unknown_never_zero` and
+# `tests/feed.rs::a_day_counts_its_own_changes_and_null_before_the_first_ingest`
