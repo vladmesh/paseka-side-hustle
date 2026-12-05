@@ -1,0 +1,2838 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paseka.invalid/contracts/c12-plugin.schema.json",
+  "title": "Product plugin",
+  "description": "C12 (draft): a product plugin (ADR-0126, ADR-0129). A package in `plugins.dir/<name>/` holds `plugin.toml`, whose JSON form is `Manifest`, and the views `views/web.json` and `views/card.json` (`View`). The host `paseka-plugins` runs the plugin's program once per operation: one `Request` line on stdin, then the program writes `Call` lines (each answered by one `CallResult` line on stdin) and ends with one `Response` line on stdout. The host serves the `agent` tools to the engine over MCP and the `client` tools, views, settings and prompts to clients over its Unix socket (`ClientRequest`, `ClientResponse`).",
+  "x-wire": {
+    "request": "the host writes one `Request` as one UTF-8 JSON line on stdin",
+    "lines": "the program writes `Call` lines and then one `Response` line on stdout; stdin stays open for the `CallResult` lines and is closed after the `Response`",
+    "stderr": "free text for the host's log, at most 64 KiB kept",
+    "max_line_bytes": 1048576,
+    "deadline": "30 s per run, a relayed call included; the host kills the program at the deadline"
+  },
+  "x-client-socket": {
+    "transport": "a Unix stream socket at `plugins.socket`, mode 0600; one `ClientRequest` line in, one `ClientResponse` line out, then the host closes",
+    "max_bytes": 1048576,
+    "deadline": "30 s"
+  },
+  "$defs": {
+    "PluginName": {
+      "type": "string",
+      "description": "A plugin's name: the directory name of its package, the namespace of its tools, settings, store and series.",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+    },
+    "ToolName": {
+      "type": "string",
+      "description": "A tool's name, `<plugin>_<operation>` by convention; unique among the tools of every installed plugin. `data_query` and `data_correct` are the host's own tools and never a plugin's.",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "EventName": {
+      "type": "string",
+      "description": "An event's name, `<plugin>.<verb_in_past>`; the host's own are `core.day_closed`, `core.plugin_enabled` and `core.plugin_disabled`. The namespace `data` is the host's: `data.<type>` carries records of a `DataType` from a package that writes it (`StepsDayPayload`, `WorkoutPayload`, `WeightPayload`) to the packages that read it, and is never declared in `[[event]]`.",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}\\.[a-z][a-z0-9_]{0,63}$"
+    },
+    "Day": {
+      "type": "string",
+      "description": "A logical day `YYYY-MM-DD`: the day of the owner's time zone `engine.timezone` that began at `engine.day_start`.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Text": {
+      "type": "object",
+      "description": "A text per install language. TOML writes it as `<key>_en` and `<key>_ru`; `en` is required, `ru` falls back to it.",
+      "required": [
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "type": "string",
+          "description": "English.",
+          "minLength": 1
+        },
+        "ru": {
+          "type": "string",
+          "description": "Russian.",
+          "minLength": 1
+        }
+      }
+    },
+    "PluginClass": {
+      "type": "string",
+      "description": "Where the dashboard offers it: `product` on the Functions page, `developer` on the Developers page, `connector` among the connectors (ADR-0160, ADR-0167): a data source with one or more `[[writes]]` and no tab view, `[evening]`, `[goals]`, `[[uses]]` or `[[reads]]`.",
+      "enum": [
+        "product",
+        "developer",
+        "connector"
+      ]
+    },
+    "ToolKind": {
+      "type": "string",
+      "description": "`read` changes nothing; `write` may change the plugin's store.",
+      "enum": [
+        "read",
+        "write"
+      ]
+    },
+    "Face": {
+      "type": "string",
+      "description": "Who may call a tool: `agent` (the engine over MCP) or `client` (`paseka-api` over the host's client socket).",
+      "enum": [
+        "agent",
+        "client"
+      ]
+    },
+    "Tool": {
+      "type": "object",
+      "description": "One operation the plugin's program serves (`[[tool]]`).",
+      "required": [
+        "name",
+        "kind",
+        "faces",
+        "description",
+        "input"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "kind": {
+          "$ref": "#/$defs/ToolKind"
+        },
+        "faces": {
+          "type": "array",
+          "description": "Its faces; empty for a tool only the host calls, such as an `[[on]]` listener.",
+          "items": {
+            "$ref": "#/$defs/Face"
+          },
+          "uniqueItems": true
+        },
+        "description": {
+          "$ref": "#/$defs/Text"
+        },
+        "input": {
+          "type": "string",
+          "description": "The JSON Schema of its `args`: `<file>#<JSON pointer>` relative to the package, such as `schema/tools.json#/nutrition_log/input`.",
+          "minLength": 1
+        },
+        "output": {
+          "type": "string",
+          "description": "The JSON Schema of its `result`, in the same form; documentation for clients and evals.",
+          "minLength": 1
+        }
+      }
+    },
+    "Rights": {
+      "type": "object",
+      "description": "What the plugin may reach beyond its own store (`[rights]`).",
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "type": "array",
+          "description": "`host:port` entries the broker may connect for it.",
+          "items": {
+            "type": "string",
+            "description": "`host:port`.",
+            "pattern": "^[A-Za-z0-9.-]+:[0-9]{1,5}$"
+          }
+        },
+        "archive": {
+          "type": "array",
+          "description": "C10 sources it may read.",
+          "items": {
+            "type": "string",
+            "description": "A source name.",
+            "minLength": 1
+          }
+        },
+        "garden": {
+          "type": "array",
+          "description": "Fact kinds it may propose to the garden.",
+          "items": {
+            "type": "string",
+            "description": "A fact kind.",
+            "minLength": 1
+          }
+        },
+        "hive": {
+          "type": "boolean",
+          "description": "Whether the host creates hive series for its `[[schedule]]`."
+        },
+        "secrets": {
+          "type": "array",
+          "description": "Names of the owner's stash secrets (ADR-0128, saved through /secret) the host passes to the program's runs in `Request.secrets` (ADR-0151); never in a relayed call.",
+          "items": {
+            "type": "string",
+            "description": "A secret's name.",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          }
+        }
+      }
+    },
+    "SettingType": {
+      "type": "string",
+      "description": "The type of a setting's value: `int`, `decimal` (a number), `bool`, `time` (`HH:MM`), `enum` (one of `options`), `range` (`<min>-<max>`, either side may be empty) or `set` (values of `options` separated by commas, each at most once; empty is none).",
+      "enum": [
+        "int",
+        "decimal",
+        "bool",
+        "time",
+        "enum",
+        "range",
+        "set"
+      ]
+    },
+    "Setting": {
+      "type": "object",
+      "description": "One typed owner setting (`[[setting]]`); every value is held as its text.",
+      "required": [
+        "key",
+        "type",
+        "default",
+        "label",
+        "dated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Its key, unique in the plugin.",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "type": {
+          "$ref": "#/$defs/SettingType"
+        },
+        "default": {
+          "type": "string",
+          "description": "The default as text; empty for none (the owner sets it)."
+        },
+        "label": {
+          "$ref": "#/$defs/Text"
+        },
+        "dated": {
+          "type": "boolean",
+          "description": "Whether its history matters (a target): a new value has a `valid_from` day and old days keep the value they had."
+        },
+        "options": {
+          "type": "array",
+          "description": "The values of an `enum` or `set` setting.",
+          "items": {
+            "type": "string",
+            "description": "A value.",
+            "minLength": 1
+          }
+        },
+        "option_labels": {
+          "$ref": "#/$defs/OptionLabels"
+        },
+        "unit": {
+          "type": "string",
+          "description": "The unit shown beside it, such as `g` or `kcal`."
+        }
+      }
+    },
+    "OptionLabels": {
+      "type": "object",
+      "description": "The owner-language labels of an `enum` setting's values, one per value of `options` in its order; TOML writes them as `option_labels_en` and `option_labels_ru`. A client shows the label and sends the value; a value without a label is shown as itself.",
+      "required": [
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "type": "array",
+          "description": "English.",
+          "items": {
+            "type": "string",
+            "description": "A label.",
+            "minLength": 1
+          }
+        },
+        "ru": {
+          "type": "array",
+          "description": "Russian; English when absent.",
+          "items": {
+            "type": "string",
+            "description": "A label.",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "Schedule": {
+      "type": "object",
+      "description": "A reminder or periodic job (`[[schedule]]`). A reminder (`cron` or `at_setting`) is created as a hive series tagged `plugin:<name>`; a job (`every` and `tool`, no `cron`, `at_setting` or `text`) is run by the host itself: it calls the plugin's `write` tool with face `host` once per interval while the plugin is on, and tells the owner nothing (ADR-0151).",
+      "required": [
+        "id",
+        "quiet_hours"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Its id, unique in the plugin.",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "cron": {
+          "type": "string",
+          "description": "A five-field cron expression in the owner's time zone."
+        },
+        "every": {
+          "type": "string",
+          "description": "An interval: a number and `m`, `h` or `d` (`1h`, `30m`, `1d`), at least `15m` for a job."
+        },
+        "at_setting": {
+          "type": "string",
+          "description": "The `time` setting whose value is the time of day; the schedule is off while it is empty."
+        },
+        "day_setting": {
+          "type": "string",
+          "description": "The `int` setting whose value (1 to 28) is the day of the month; with `at_setting`, the schedule falls at that time on that day and the `days` - 1 days after it, and is off while either value is empty or the day is out of range."
+        },
+        "days": {
+          "type": "integer",
+          "description": "With `day_setting`: on how many days in a row it falls, 1 (the default) to 7; a question unanswered on the first is asked again on the next.",
+          "minimum": 1,
+          "maximum": 7
+        },
+        "text": {
+          "$ref": "#/$defs/Text"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "quiet_hours": {
+          "type": "boolean",
+          "description": "Whether it respects the owner's quiet hours; always true for an owner-facing one."
+        }
+      }
+    },
+    "EveningBlock": {
+      "type": "object",
+      "description": "The plugin's block of the core's one evening summary (`[evening]`, ADR-0139): at the core setting `summary_time` the host calls this `read` tool with `{\"day\": <the logical day>}` and puts its result, with `text` and the plugin's title, into the one `evening_summary` event of the owner inbox. A plugin sends no evening message of its own.",
+      "required": [
+        "tool"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "text": {
+          "$ref": "#/$defs/Text"
+        }
+      }
+    },
+    "GoalsDecl": {
+      "type": "object",
+      "description": "The plugin's goals for the core's goal nudges (`[goals]`, ADR-0143): the host calls this `read` tool with `{\"day\": <the logical day>}` after each successful write of the plugin, each delivered event, on enable, at a day's close and on a settings change, and keeps its `GoalState`. The core, not the plugin, decides when a gap is mentioned.",
+      "required": [
+        "tool"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        }
+      }
+    },
+    "GoalPeriod": {
+      "type": "string",
+      "description": "The period of a goal: the logical `day` or the `week` (Monday to Sunday of logical days).",
+      "enum": [
+        "day",
+        "week"
+      ]
+    },
+    "GoalItemState": {
+      "type": "string",
+      "description": "The program's judgement of a goal: `met`, `under` (below its minimum) or `over` (above its maximum).",
+      "enum": [
+        "met",
+        "under",
+        "over"
+      ]
+    },
+    "GoalItem": {
+      "type": "object",
+      "description": "One goal in force on the day: what the program computed. The core only compares and filters these numbers; it never computes one the owner sees.",
+      "required": [
+        "id",
+        "label",
+        "period",
+        "unit",
+        "value",
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable within the plugin, such as `protein` or `kind:42`.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "label": {
+          "type": "string",
+          "description": "Short, in the asked language, as the owner says it, such as `белок`.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "period": {
+          "$ref": "#/$defs/GoalPeriod"
+        },
+        "unit": {
+          "type": "string",
+          "description": "The display unit, such as `г` or `раз`.",
+          "maxLength": 16
+        },
+        "value": {
+          "type": "number",
+          "description": "The amount so far in the period, rounded for display."
+        },
+        "min": {
+          "type": "number",
+          "description": "The target's lower bound; absent when it has none."
+        },
+        "max": {
+          "type": "number",
+          "description": "The target's upper bound; absent when it has none."
+        },
+        "state": {
+          "$ref": "#/$defs/GoalItemState"
+        },
+        "remaining": {
+          "type": "number",
+          "description": "Left to the minimum, rounded for display; 0 when met; absent without a minimum.",
+          "minimum": 0
+        },
+        "due": {
+          "type": "string",
+          "description": "Local `HH:MM` after which the plugin holds the gap no longer closable today.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "pace": {
+          "type": "boolean",
+          "description": "False turns the core's pace rule off for this goal (a goal done in one go); default true."
+        }
+      }
+    },
+    "GoalState": {
+      "type": "object",
+      "description": "The answer of a plugin's `[goals]` tool: its goals in force on `day`.",
+      "required": [
+        "day",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "$ref": "#/$defs/Day"
+        },
+        "items": {
+          "type": "array",
+          "description": "One per goal in force that day.",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/GoalItem"
+          }
+        }
+      }
+    },
+    "InputKind": {
+      "type": "string",
+      "description": "A kind of owner input.",
+      "enum": [
+        "photo",
+        "barcode",
+        "receipt",
+        "text",
+        "voice"
+      ]
+    },
+    "Input": {
+      "type": "object",
+      "description": "What the plugin claims from the owner's messages (`[[input]]`), for the routing skill.",
+      "required": [
+        "kind",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/InputKind"
+        },
+        "description": {
+          "$ref": "#/$defs/Text"
+        }
+      }
+    },
+    "Prompt": {
+      "type": "object",
+      "description": "A factory prompt the owner may override (`[[prompt]]`).",
+      "required": [
+        "id",
+        "file",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Its id, unique in the plugin.",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "file": {
+          "type": "string",
+          "description": "Its file relative to the package, under `prompts/`.",
+          "pattern": "^prompts/[A-Za-z0-9_.-]+\\.md$"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The sha256 of the factory text, hex.",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "title": {
+          "$ref": "#/$defs/Text"
+        },
+        "evals": {
+          "type": "array",
+          "description": "The eval scenarios that cover it.",
+          "items": {
+            "type": "string",
+            "description": "A scenario id.",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "Budget": {
+      "type": "object",
+      "description": "Model calls of normal use per day (`[budget]`, ADR-0125 `.cost`).",
+      "required": [
+        "model_calls_per_day",
+        "usd_cents_per_day"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "model_calls_per_day": {
+          "type": "integer",
+          "description": "Model calls the program makes per day, at most.",
+          "minimum": 0
+        },
+        "usd_cents_per_day": {
+          "type": "integer",
+          "description": "The upper bound of their cost per day, in US cents.",
+          "minimum": 0
+        }
+      }
+    },
+    "Uses": {
+      "type": "object",
+      "description": "Another plugin this one depends on (`[[uses]]`).",
+      "required": [
+        "plugin",
+        "version",
+        "required"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "version": {
+          "type": "string",
+          "description": "A semver range of the used plugin, such as `^0.1`.",
+          "minLength": 1
+        },
+        "tools": {
+          "type": "array",
+          "description": "The used plugin's `read` tools it may call.",
+          "items": {
+            "$ref": "#/$defs/ToolName"
+          }
+        },
+        "events": {
+          "type": "array",
+          "description": "The used plugin's events it listens to.",
+          "items": {
+            "$ref": "#/$defs/EventName"
+          }
+        },
+        "required": {
+          "type": "boolean",
+          "description": "False for every first-party plugin: it works while the used one is off."
+        }
+      }
+    },
+    "EventDecl": {
+      "type": "object",
+      "description": "An event the plugin emits (`[[event]]`).",
+      "required": [
+        "name",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/EventName"
+        },
+        "payload": {
+          "type": "string",
+          "description": "The JSON Schema of its payload, in the form of `Tool.input`."
+        },
+        "description": {
+          "$ref": "#/$defs/Text"
+        }
+      }
+    },
+    "Listener": {
+      "type": "object",
+      "description": "An event the plugin listens to (`[[on]]`): the host calls `tool` with it.",
+      "required": [
+        "event",
+        "tool"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/EventName"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        }
+      }
+    },
+    "DataType": {
+      "type": "string",
+      "description": "A core data type (ADR-0167 section 2): its records travel as the event `data.<type>`. `steps_day` is `StepsDay`, `workout` is `Workout`, `weight` is `Weight` and `meal` is `Meal`. `weight` and `meal` are kept by the core's data layer: a writer's records are filed there, a reader queries them with the host's tool `data_query` (`DataQuery`), and a reader whose `[[reads]]` names a tool gets `data.<type>` from emitter `core` with the changed `DataRecord`s (`DataChangePayload`); the owner corrects a `weight` with the host's tool `data_correct` (`DataCorrect`). `steps_day` and `workout` are routed to their readers' tools. The names `sleep`, `heart_rate_day` and `kcal_burned_day` are reserved for types defined with their first reader.",
+      "enum": [
+        "steps_day",
+        "workout",
+        "weight",
+        "meal"
+      ]
+    },
+    "Writes": {
+      "type": "object",
+      "description": "A data type a package writes (`[[writes]]`): it sends the type's records as `data.<type>` events. Any class may write; a connector writes at least one type.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "replay": {
+          "$ref": "#/$defs/ToolName",
+          "description": "Its tool that sends its stored records of the type again as `data.<type>` events; required for a connector and for a type routed to its readers. The host calls it with face `host` and args `type` (and optionally `from`, a `Day`). For a routed type: when a reader of the type is turned on, or the writer is turned on while one is. For a type the layer keeps: when the type gains its first enabled reader, and once on the package's first run as its writer. While the type is held for an import (`import`), a replay of it waits; when the hold lifts, each enabled writer's replay of the type is called."
+        },
+        "import": {
+          "$ref": "#/$defs/ToolName",
+          "description": "Its tool that answers its own records of the type in the layer's form (`DataImportPage`), so the host moves them into the core's data layer (ADR-0167 section 10); only for a type the layer keeps. The host calls it with face `host` and `DataImport` inside the package's enable, after its migration and before the package is marked enabled, page by page until a page has no `next`, then marks the import done. While an installed package that was enabled before has not done its import of a type, the type is held: no record of it is filed, its writers' replays wait and `data_query` of it is refused `unavailable`. A package never enabled before has nothing to import and is marked without a call."
+        }
+      }
+    },
+    "Reads": {
+      "type": "object",
+      "description": "A data type a package reads (`[[reads]]`, not in class `connector`). Always optional: the package works with no writer of the type.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName",
+          "description": "Its tool the host calls with face `host` and each `data.<type>` event; idempotent on each record's `source_ref`. For a routed type the events of every writer, whatever the emitter; required for such a type. For a type the layer keeps the events of emitter `core` with the changed `DataRecord`s (`DataChangePayload`). A reader without it gets no event."
+        }
+      }
+    },
+    "SourceRef": {
+      "type": "string",
+      "description": "A record's id `<connector>:<what>:<native id>`, such as `garmin:activity:1234`: unique within the connector, stable across its syncs, the reader's idempotency key. The first part is the emitting package's name.",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_]{0,31}:[A-Za-z0-9._-]{1,64}$"
+    },
+    "Sport": {
+      "type": "string",
+      "description": "A workout's sport (ADR-0160 section 4): a key of this list when one fits, else the source's own type key in snake case. The list: `running`, `street_running`, `trail_running`, `treadmill_running`, `indoor_running`, `track_running`, `virtual_run`, `ultra_run`, `obstacle_run`, `walking`, `casual_walking`, `speed_walking`, `hiking`, `cycling`, `road_biking`, `gravel_cycling`, `mountain_biking`, `indoor_cycling`, `lap_swimming`, `open_water_swimming`, `strength_training`, `indoor_cardio`, `hiit`, `elliptical`, `indoor_rowing`, `rowing`, `yoga`, `pilates`, `stretching`, `breathwork`, `meditation`, `bouldering`, `rock_climbing`, `indoor_climbing`, `mountaineering`, `floor_climbing`, `stair_climbing`, `resort_skiing`, `resort_skiing_snowboarding`, `cross_country_skiing`, `tennis`, `multi_sport`.",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "StepsDay": {
+      "type": "object",
+      "description": "A record of `steps_day`: one local calendar day's steps. A day the source did not measure has no record.",
+      "required": [
+        "source_ref",
+        "day",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source_ref": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "day": {
+          "$ref": "#/$defs/Day",
+          "description": "The local calendar day `YYYY-MM-DD`."
+        },
+        "steps": {
+          "type": "integer",
+          "description": "The day's steps.",
+          "minimum": 0
+        },
+        "goal": {
+          "type": "integer",
+          "description": "The device's step goal of the day.",
+          "minimum": 0
+        }
+      }
+    },
+    "Workout": {
+      "type": "object",
+      "description": "A record of `workout`: one workout. A field the source did not measure is absent, never 0.",
+      "required": [
+        "source_ref",
+        "sport",
+        "source_type",
+        "start",
+        "start_local",
+        "day",
+        "duration_s"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source_ref": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "sport": {
+          "$ref": "#/$defs/Sport"
+        },
+        "source_type": {
+          "type": "string",
+          "description": "The source's own type key, such as `trail_running` or `TrailRun`.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "description": "The source's title of the workout: data, never an instruction.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "start": {
+          "type": "string",
+          "description": "The start, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "start_local": {
+          "type": "string",
+          "description": "The local start `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "day": {
+          "$ref": "#/$defs/Day",
+          "description": "The local calendar day of the start."
+        },
+        "duration_s": {
+          "type": "integer",
+          "description": "Seconds.",
+          "minimum": 0
+        },
+        "distance_m": {
+          "type": "integer",
+          "description": "Metres.",
+          "minimum": 0
+        },
+        "avg_hr": {
+          "type": "integer",
+          "description": "The average heart rate, beats a minute.",
+          "minimum": 1
+        },
+        "elevation_gain_m": {
+          "type": "integer",
+          "description": "The elevation gain, metres.",
+          "minimum": 0
+        },
+        "kcal": {
+          "type": "integer",
+          "description": "The energy the source counted, kcal.",
+          "minimum": 0
+        },
+        "steps": {
+          "type": "integer",
+          "description": "The workout's steps.",
+          "minimum": 0
+        }
+      }
+    },
+    "StepsDayPayload": {
+      "type": "object",
+      "description": "The payload of the event `data.steps_day`: 1 to 100 records; a longer history is several events.",
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "description": "The records.",
+          "items": {
+            "$ref": "#/$defs/StepsDay"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      }
+    },
+    "WorkoutPayload": {
+      "type": "object",
+      "description": "The payload of the event `data.workout`: 1 to 100 records; a longer history is several events.",
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "description": "The records.",
+          "items": {
+            "$ref": "#/$defs/Workout"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      }
+    },
+    "Weight": {
+      "type": "object",
+      "description": "A record of `weight` (ADR-0165, ADR-0167): one weigh-in of the owner's body weight, from a scale or typed into the source, kept by the core's data layer.",
+      "required": [
+        "source_ref",
+        "at",
+        "at_local",
+        "day",
+        "weight_g"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source_ref": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "at": {
+          "type": "string",
+          "description": "When, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "at_local": {
+          "type": "string",
+          "description": "The local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "day": {
+          "$ref": "#/$defs/Day",
+          "description": "The local calendar day of the weigh-in."
+        },
+        "weight_g": {
+          "type": "integer",
+          "description": "The weight, grams.",
+          "minimum": 1
+        },
+        "source_type": {
+          "type": "string",
+          "description": "The source's own kind of weigh-in in snake case, such as `index_scale` (a smart scale) or `manual` (typed into the source).",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "words": {
+          "type": "string",
+          "description": "The owner's own words of an entry by hand (a `source_ref` whose `<what>` is `hand`), verbatim.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "`true`: the writer no longer has the weigh-in; the layer marks its path removed and recomputes the record."
+        }
+      }
+    },
+    "WeightPayload": {
+      "type": "object",
+      "description": "The payload of the event `data.weight`: 1 to 100 records; a longer history is several events.",
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "description": "The records.",
+          "items": {
+            "$ref": "#/$defs/Weight"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      }
+    },
+    "Meal": {
+      "type": "object",
+      "description": "A record of `meal` (ADR-0167 sections 2 and 4.3): one meal's totals over its items, never merged with another meal.",
+      "required": [
+        "source_ref",
+        "at",
+        "at_local",
+        "day",
+        "energy_kcal",
+        "protein_g",
+        "fat_g",
+        "carbs_g",
+        "estimate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source_ref": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "at": {
+          "type": "string",
+          "description": "When, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "at_local": {
+          "type": "string",
+          "description": "The local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "day": {
+          "$ref": "#/$defs/Day",
+          "description": "The logical day of the meal."
+        },
+        "energy_kcal": {
+          "type": "number",
+          "description": "Energy, kcal, at least 0 with at most one decimal.",
+          "minimum": 0
+        },
+        "protein_g": {
+          "type": "number",
+          "description": "Protein, grams, at least 0 with at most one decimal.",
+          "minimum": 0
+        },
+        "fat_g": {
+          "type": "number",
+          "description": "Fat, grams, at least 0 with at most one decimal.",
+          "minimum": 0
+        },
+        "carbs_g": {
+          "type": "number",
+          "description": "Carbohydrates, grams, at least 0 with at most one decimal.",
+          "minimum": 0
+        },
+        "estimate": {
+          "type": "boolean",
+          "description": "Some value is a best guess."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "`true`: the writer no longer has the meal; the layer marks its path removed and deletes the record."
+        }
+      }
+    },
+    "MealPayload": {
+      "type": "object",
+      "description": "The payload of the event `data.meal`: 1 to 100 records; a longer history is several events.",
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "description": "The records.",
+          "items": {
+            "$ref": "#/$defs/Meal"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      }
+    },
+    "DataSource": {
+      "type": "object",
+      "description": "One path of a `DataRecord`: a writer's record filed into it, kept when its source removed it.",
+      "required": [
+        "source",
+        "writer",
+        "source_ref",
+        "delivered",
+        "last_seen",
+        "removed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "The writing package's name, or `hand` for the owner's own entry (a `source_ref` whose `<what>` is `hand`).",
+          "minLength": 1
+        },
+        "writer": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "delivered": {
+          "type": "object",
+          "description": "The record exactly as last delivered."
+        },
+        "last_seen": {
+          "type": "integer",
+          "description": "When it was last delivered, Unix seconds.",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "boolean",
+          "description": "Its source sent `deleted`."
+        }
+      }
+    },
+    "DataRecord": {
+      "type": "object",
+      "description": "A record of a stored type as the core's data layer shows it (ADR-0167 sections 3 and 6): its shown time and value and every path it came by. An instant has `at` and `at_local`; an interval has `start`, `start_local`, `end` and `end_local`.",
+      "required": [
+        "id",
+        "type",
+        "revision",
+        "day",
+        "value",
+        "corrected",
+        "deleted",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The record's id in the layer.",
+          "minimum": 1
+        },
+        "type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "The current revision, 1 for a record never changed.",
+          "minimum": 1
+        },
+        "at": {
+          "type": "string",
+          "description": "The instant, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "at_local": {
+          "type": "string",
+          "description": "The instant's local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "start": {
+          "type": "string",
+          "description": "The interval's start, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "start_local": {
+          "type": "string",
+          "description": "The start's local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "end": {
+          "type": "string",
+          "description": "The interval's end, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "end_local": {
+          "type": "string",
+          "description": "The end's local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "day": {
+          "$ref": "#/$defs/Day",
+          "description": "The record's own day, derived by the layer: the logical day of `at_local` for an instant."
+        },
+        "value": {
+          "type": "object",
+          "description": "The shown value: the type's value fields, for `weight` `weight_g` and optional `source_type`, for `meal` `energy_kcal`, `protein_g`, `fat_g`, `carbs_g` and `estimate`."
+        },
+        "corrected": {
+          "type": "boolean",
+          "description": "The owner corrected it."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "It is deleted, by its sources or by the owner."
+        },
+        "sources": {
+          "type": "array",
+          "description": "Every path it came by, in the order they were linked.",
+          "items": {
+            "$ref": "#/$defs/DataSource"
+          }
+        }
+      }
+    },
+    "DataQuery": {
+      "type": "object",
+      "description": "The arguments of the host's tool `data_query` (ADR-0167 section 6), a `Call` open to a package whose `[[reads]]` has the type, for a type the core's data layer keeps: `from` and `to` together, or `ids`. The host answers `DataQueryResult` from the layer and runs no program; while the type is held for an import (`Writes.import`) it refuses with `unavailable`.",
+      "required": [
+        "type",
+        "limit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "from": {
+          "$ref": "#/$defs/Day",
+          "description": "The first day, by the record's `day`."
+        },
+        "to": {
+          "$ref": "#/$defs/Day",
+          "description": "The last day, by the record's `day`, not before `from`."
+        },
+        "ids": {
+          "type": "array",
+          "description": "The records by id.",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "maxItems": 500
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "Deleted records too; false when absent."
+        },
+        "after": {
+          "type": "integer",
+          "description": "Only ids after this one: the `next` of the page before.",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "At most this many records, 1 to 500.",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "DataQueryResult": {
+      "type": "object",
+      "description": "The answer of `data_query`: one page of records in id order.",
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "description": "The records.",
+          "items": {
+            "$ref": "#/$defs/DataRecord"
+          }
+        },
+        "next": {
+          "type": "integer",
+          "description": "The `after` of the next page, present while more follow.",
+          "minimum": 1
+        }
+      }
+    },
+    "DataCorrect": {
+      "type": "object",
+      "description": "The arguments of the host's tool `data_correct` (ADR-0167 section 7), a `Call` open to a package whose `[[writes]]` has the type, in a run of face `agent` or `client`, for `weight`: the owner's correction of a record's shown time or value, or with `delete` its deletion, always with the owner's `reason`. A corrected record shows the owner's value over every later delivery; a deleted one is never revived by them. The host answers the record after the change (`DataRecord`) from the layer and runs no program; it refuses a type the layer does not correct, another caller or face, a stale `revision`, an empty `reason`, an unknown `id`, and while the type is held for an import (`unavailable`).",
+      "required": [
+        "type",
+        "id",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "id": {
+          "type": "integer",
+          "description": "The record's id in the layer.",
+          "minimum": 1
+        },
+        "revision": {
+          "type": "integer",
+          "description": "The revision the owner saw; refused as stale when it is not current.",
+          "minimum": 1
+        },
+        "at": {
+          "type": "string",
+          "description": "The corrected instant, RFC 3339 with its offset, with `at_local`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "at_local": {
+          "type": "string",
+          "description": "The corrected instant's local time `YYYY-MM-DD HH:MM`, with `at`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "weight_g": {
+          "type": "integer",
+          "description": "The corrected weight of a `weight`, grams.",
+          "minimum": 1
+        },
+        "delete": {
+          "type": "boolean",
+          "description": "Delete the record instead of correcting it."
+        },
+        "reason": {
+          "type": "string",
+          "description": "The owner's reason in a few words.",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      }
+    },
+    "DataChangePayload": {
+      "type": "object",
+      "description": "The payload of `data.<type>` from emitter `core` to a reader whose `[[reads]]` of a type the layer keeps names a tool: the records one filing changed (created, revised, deleted, or a path added or removed); more than 100 are several events.",
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "description": "The changed records as they are now.",
+          "items": {
+            "$ref": "#/$defs/DataRecord"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      }
+    },
+    "DataImport": {
+      "type": "object",
+      "description": "The arguments of a package's `import` tool (`Writes.import`), called by the host with face `host`.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "after": {
+          "type": "string",
+          "description": "The `next` of the page before; absent for the first page.",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "DataImportPage": {
+      "type": "object",
+      "description": "The answer of a package's `import` tool: one page of its records in the layer's own form. The host files a page in one layer transaction; a record whose paths the layer already holds is skipped whole, so an import begun again after a failure or a crash files no record twice. Each filed record keeps its paths and its revisions as given and gets one more revision with cause `imported`.",
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "description": "The records.",
+          "items": {
+            "$ref": "#/$defs/DataImportRecord"
+          },
+          "maxItems": 100
+        },
+        "next": {
+          "type": "string",
+          "description": "The `after` of the next page, present while more follow.",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "DataImportRecord": {
+      "type": "object",
+      "description": "One record of a `DataImportPage` as the layer keeps it: its shown time and value, whether the owner corrected or anyone deleted it, every path it came by and its revisions. An instant has `at` and `at_local`; an interval has `start`, `start_local`, `end` and `end_local`.",
+      "required": [
+        "value",
+        "corrected",
+        "sources",
+        "revisions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "The shown instant, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "at_local": {
+          "type": "string",
+          "description": "The instant's local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "start": {
+          "type": "string",
+          "description": "The shown interval's start, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "start_local": {
+          "type": "string",
+          "description": "The start's local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "end": {
+          "type": "string",
+          "description": "The shown interval's end, RFC 3339 with its offset.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "end_local": {
+          "type": "string",
+          "description": "The end's local time `YYYY-MM-DD HH:MM`.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+        },
+        "value": {
+          "type": "object",
+          "description": "The shown value: the type's value fields."
+        },
+        "corrected": {
+          "type": "boolean",
+          "description": "The owner corrected it: no later delivery changes what it shows."
+        },
+        "deleted": {
+          "$ref": "#/$defs/DataDeletion"
+        },
+        "sources": {
+          "type": "array",
+          "description": "Every path it came by, in the order they were linked.",
+          "items": {
+            "$ref": "#/$defs/DataImportSource"
+          },
+          "minItems": 1
+        },
+        "revisions": {
+          "type": "array",
+          "description": "Its previous versions, oldest first.",
+          "items": {
+            "$ref": "#/$defs/DataImportRevision"
+          }
+        }
+      }
+    },
+    "DataDeletion": {
+      "type": "string",
+      "description": "Who deleted a record: its sources (it comes back when a path is delivered again) or the owner (it never does). Absent for a live record.",
+      "enum": [
+        "source",
+        "owner"
+      ]
+    },
+    "DataImportSource": {
+      "type": "object",
+      "description": "One path of a `DataImportRecord`: a writer's record as last delivered, kept when its source removed it. Its writer is the first part of its `source_ref`.",
+      "required": [
+        "source",
+        "source_ref",
+        "delivered",
+        "first_seen",
+        "last_seen",
+        "removed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "The writing package's name, or `hand` for the owner's own entry (a `source_ref` whose `<what>` is `hand`).",
+          "minLength": 1
+        },
+        "source_ref": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "delivered": {
+          "type": "object",
+          "description": "The record of the type exactly as last delivered, with its `source_ref`, time and value."
+        },
+        "first_seen": {
+          "type": "integer",
+          "description": "When it was first delivered, Unix seconds.",
+          "minimum": 0
+        },
+        "last_seen": {
+          "type": "integer",
+          "description": "When it was last delivered, Unix seconds.",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "boolean",
+          "description": "Its source sent `deleted`."
+        }
+      }
+    },
+    "DataImportRevision": {
+      "type": "object",
+      "description": "One previous version of a `DataImportRecord`, kept before a change of its shown time or value or its deletion.",
+      "required": [
+        "at",
+        "cause",
+        "previous"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer",
+          "description": "When it changed, Unix seconds.",
+          "minimum": 0
+        },
+        "cause": {
+          "$ref": "#/$defs/DataCause"
+        },
+        "reason": {
+          "type": "string",
+          "description": "The owner's reason, when the owner changed it.",
+          "minLength": 1
+        },
+        "source_ref": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "previous": {
+          "type": "object",
+          "description": "The version before the change."
+        }
+      }
+    },
+    "DataCause": {
+      "type": "string",
+      "description": "Why a record's shown time or value changed or it was deleted (ADR-0167 section 3): a new path joined (`source_added`), a path was delivered again with other values (`source_changed`), a path's source sent `deleted` (`source_removed`), the primary source changed (`primary_changed`), the owner corrected (`owner_corrected`) or deleted it (`owner_deleted`), or it was moved into the layer by an import (`imported`).",
+      "enum": [
+        "source_added",
+        "source_changed",
+        "source_removed",
+        "primary_changed",
+        "owner_corrected",
+        "owner_deleted",
+        "imported"
+      ]
+    },
+    "Manifest": {
+      "type": "object",
+      "description": "The JSON form of a package's `plugin.toml` (strict TOML subset, ADR-0119): top-level keys, `[rights]`, `[budget]`, `[evening]`, `[goals]` and the arrays of tables `[[tool]]`, `[[setting]]`, `[[schedule]]`, `[[input]]`, `[[prompt]]`, `[[uses]]`, `[[event]]`, `[[on]]`, `[[reads]]` and `[[writes]]` under their own names; a `<key>_en`/`<key>_ru` pair is the `Text` `<key>`.",
+      "required": [
+        "name",
+        "version",
+        "contract",
+        "class",
+        "default_enabled",
+        "title",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "version": {
+          "type": "string",
+          "description": "The plugin's semver.",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "contract": {
+          "type": "string",
+          "description": "The C12 version it speaks; the host refuses another major (another minor while 0.x).",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "class": {
+          "$ref": "#/$defs/PluginClass"
+        },
+        "default_enabled": {
+          "type": "boolean",
+          "description": "False for every plugin: the owner turns it on."
+        },
+        "title": {
+          "$ref": "#/$defs/Text"
+        },
+        "summary": {
+          "$ref": "#/$defs/Text"
+        },
+        "program": {
+          "type": "string",
+          "description": "The binary name, found beside the host's own binary; absent for a plugin without logic.",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "evals": {
+          "type": "string",
+          "description": "The evals directory relative to the package."
+        },
+        "rights": {
+          "$ref": "#/$defs/Rights"
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "tool": {
+          "type": "array",
+          "description": "Its tools.",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          }
+        },
+        "setting": {
+          "type": "array",
+          "description": "Its settings.",
+          "items": {
+            "$ref": "#/$defs/Setting"
+          }
+        },
+        "schedule": {
+          "type": "array",
+          "description": "Its schedules.",
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          }
+        },
+        "evening": {
+          "$ref": "#/$defs/EveningBlock"
+        },
+        "goals": {
+          "$ref": "#/$defs/GoalsDecl"
+        },
+        "input": {
+          "type": "array",
+          "description": "Its inputs.",
+          "items": {
+            "$ref": "#/$defs/Input"
+          }
+        },
+        "prompt": {
+          "type": "array",
+          "description": "Its prompts.",
+          "items": {
+            "$ref": "#/$defs/Prompt"
+          }
+        },
+        "uses": {
+          "type": "array",
+          "description": "The plugins it uses.",
+          "items": {
+            "$ref": "#/$defs/Uses"
+          }
+        },
+        "event": {
+          "type": "array",
+          "description": "The events it emits.",
+          "items": {
+            "$ref": "#/$defs/EventDecl"
+          }
+        },
+        "on": {
+          "type": "array",
+          "description": "The events it listens to.",
+          "items": {
+            "$ref": "#/$defs/Listener"
+          }
+        },
+        "reads": {
+          "type": "array",
+          "description": "The data types it reads.",
+          "items": {
+            "$ref": "#/$defs/Reads"
+          }
+        },
+        "writes": {
+          "type": "array",
+          "description": "The data types it writes.",
+          "items": {
+            "$ref": "#/$defs/Writes"
+          }
+        }
+      }
+    },
+    "Op": {
+      "type": "string",
+      "description": "What a request asks: `call` a tool, `migrate` the store forward to the package's last migration, `seed` it once from `seed/`.",
+      "enum": [
+        "call",
+        "migrate",
+        "seed"
+      ]
+    },
+    "Context": {
+      "type": "object",
+      "description": "What the host passes with every request: the logical day and the owner's clock and language.",
+      "required": [
+        "day",
+        "now",
+        "tz",
+        "utc_offset",
+        "day_start",
+        "lang"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "$ref": "#/$defs/Day"
+        },
+        "now": {
+          "type": "integer",
+          "description": "The host's time, Unix seconds.",
+          "minimum": 0
+        },
+        "tz": {
+          "type": "string",
+          "description": "The owner's IANA time zone, `engine.timezone`; empty for the host's local time."
+        },
+        "utc_offset": {
+          "type": "integer",
+          "description": "The zone's offset from UTC at `now`, seconds."
+        },
+        "day_start": {
+          "type": "string",
+          "description": "`engine.day_start`, `HH:MM`.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "lang": {
+          "type": "string",
+          "description": "The language of the answer's texts.",
+          "enum": [
+            "ru",
+            "en"
+          ]
+        }
+      }
+    },
+    "Request": {
+      "type": "object",
+      "description": "The one line the host writes on the program's stdin per run (`x-wire`).",
+      "required": [
+        "type",
+        "id",
+        "op",
+        "context",
+        "package",
+        "store",
+        "settings",
+        "face",
+        "may_call"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Always `request`.",
+          "enum": [
+            "request"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "The host's id of this run.",
+          "minLength": 1
+        },
+        "op": {
+          "$ref": "#/$defs/Op"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "args": {
+          "type": "object",
+          "description": "`call`: the tool's arguments as its input schema describes them; the host has checked the shape of the face, the program checks the rest."
+        },
+        "context": {
+          "$ref": "#/$defs/Context"
+        },
+        "package": {
+          "type": "string",
+          "description": "The package directory, read-only.",
+          "minLength": 1
+        },
+        "store": {
+          "type": "string",
+          "description": "The plugin's state directory; its store is `store.sqlite` in it.",
+          "minLength": 1
+        },
+        "settings": {
+          "type": "object",
+          "description": "The owner's current settings, key to text; a dated one is its value on `context.day`."
+        },
+        "dated": {
+          "type": "array",
+          "description": "The history of each dated setting, oldest first.",
+          "items": {
+            "$ref": "#/$defs/DatedValue"
+          }
+        },
+        "face": {
+          "type": "string",
+          "description": "Who made the call: `agent`, `client`, `host` (an event, a schedule, a replay, migrate, seed) or `plugin` (a `Call` of another plugin).",
+          "enum": [
+            "agent",
+            "client",
+            "host",
+            "plugin"
+          ]
+        },
+        "event": {
+          "$ref": "#/$defs/Event"
+        },
+        "on_behalf_of": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "may_call": {
+          "type": "boolean",
+          "description": "Whether the program may write `Call` lines in this run; false inside a relayed call (depth one)."
+        },
+        "broker": {
+          "type": "string",
+          "description": "The socket of this run's network broker (ADR-0151): present when the plugin's `rights.network` lists hosts and the run is not a relayed call. The program connects to it once and writes C11 `BrokerRequest` lines; each `ok` reply carries the connected TCP socket by `SCM_RIGHTS`. The program's own TCP connects stay denied.",
+          "minLength": 1
+        },
+        "secrets": {
+          "type": "object",
+          "description": "The values of the plugin's `rights.secrets` that the owner's stash holds, name to value (ADR-0151); absent in a relayed call and for a plugin that declares none. The program never writes them into an answer, an event or a log."
+        },
+        "subscribed": {
+          "type": "array",
+          "description": "On every run of a package that declares `[[writes]]`: those of its written types that an enabled package reads (ADR-0167 section 8), in manifest order, empty when none is; absent for a package that writes none.",
+          "items": {
+            "$ref": "#/$defs/DataType"
+          }
+        }
+      }
+    },
+    "DatedValue": {
+      "type": "object",
+      "description": "One value of a dated setting and the day it took effect.",
+      "required": [
+        "key",
+        "valid_from",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The setting's key.",
+          "minLength": 1
+        },
+        "valid_from": {
+          "$ref": "#/$defs/Day"
+        },
+        "value": {
+          "type": "string",
+          "description": "The value as text."
+        }
+      }
+    },
+    "RefusalCode": {
+      "type": "string",
+      "description": "Why something was refused. Host: `unknown_plugin`, `off`, `not_installed`, `version`, `unknown_tool`, `face`, `not_allowed` (outside `[[uses]]`, a `write` tool, depth), `timeout`, `unavailable`, `internal`. Program: `invalid` (a check of the input), `not_found`, `duplicate`, `conflict`.",
+      "enum": [
+        "unknown_plugin",
+        "off",
+        "not_installed",
+        "version",
+        "unknown_tool",
+        "face",
+        "not_allowed",
+        "timeout",
+        "unavailable",
+        "internal",
+        "invalid",
+        "not_found",
+        "duplicate",
+        "conflict"
+      ]
+    },
+    "Refusal": {
+      "type": "object",
+      "description": "A refusal with its reason; what the agent and the client see instead of a traceback.",
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/RefusalCode"
+        },
+        "message": {
+          "type": "string",
+          "description": "One line for the reader, without secrets or the owner's records.",
+          "minLength": 1
+        }
+      }
+    },
+    "EventOut": {
+      "type": "object",
+      "description": "An event a successful `Response` carries; it must be declared in the plugin's `[[event]]`, or be `data.<type>` of a type in its `[[writes]]`.",
+      "required": [
+        "name",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/EventName"
+        },
+        "day": {
+          "$ref": "#/$defs/Day"
+        },
+        "payload": {
+          "type": "object",
+          "description": "Ids, the day and small numbers; never the owner's words, photos or a record. A `data.<type>` payload is the type's records (`StepsDayPayload`, `WorkoutPayload`, `WeightPayload`, `MealPayload`): the host drops each record that does not validate and keeps the rest."
+        }
+      }
+    },
+    "Event": {
+      "type": "object",
+      "description": "An event as the host delivers it to a listener (`[[on]]`) or a reader (`[[reads]]` with a `tool`): from its outbox, at least once and in order per emitter. A reader of `meal` gets `data.meal` from emitter `core` (`DataChangePayload`), never a writer's event.",
+      "required": [
+        "id",
+        "name",
+        "emitter",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The outbox id, the listener's idempotency key.",
+          "minLength": 1
+        },
+        "name": {
+          "$ref": "#/$defs/EventName"
+        },
+        "emitter": {
+          "type": "string",
+          "description": "The emitting plugin, or `core`.",
+          "minLength": 1
+        },
+        "day": {
+          "$ref": "#/$defs/Day"
+        },
+        "at": {
+          "type": "integer",
+          "description": "When it was emitted, Unix seconds.",
+          "minimum": 0
+        },
+        "payload": {
+          "type": "object",
+          "description": "Its payload."
+        }
+      }
+    },
+    "Response": {
+      "type": "object",
+      "description": "The program's last stdout line of a run. `ok` with `result` (and `events`) after the program has committed its store; otherwise `refusal`.",
+      "required": [
+        "type",
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Always `response`.",
+          "enum": [
+            "response"
+          ]
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the operation succeeded."
+        },
+        "result": {
+          "description": "The tool's answer, as its output schema describes it."
+        },
+        "refusal": {
+          "$ref": "#/$defs/Refusal"
+        },
+        "events": {
+          "type": "array",
+          "description": "Events to deliver.",
+          "items": {
+            "$ref": "#/$defs/EventOut"
+          }
+        }
+      }
+    },
+    "Call": {
+      "type": "object",
+      "description": "A stdout line before the `Response`: the program asks the host to run a `read` tool of a plugin in its `[[uses]]` (depth one), or the host's own tool `data_query` (`DataQuery`, answered with `DataQueryResult`) or `data_correct` (`DataCorrect`, answered with the `DataRecord` after the change). The host answers with one `CallResult` line on stdin.",
+      "required": [
+        "type",
+        "tool",
+        "args"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Always `call`.",
+          "enum": [
+            "call"
+          ]
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "args": {
+          "type": "object",
+          "description": "The tool's arguments."
+        }
+      }
+    },
+    "CallResult": {
+      "type": "object",
+      "description": "The host's answer to a `Call`, one line on the program's stdin.",
+      "required": [
+        "type",
+        "tool",
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Always `result`.",
+          "enum": [
+            "result"
+          ]
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the call succeeded."
+        },
+        "result": {
+          "description": "The tool's answer."
+        },
+        "refusal": {
+          "$ref": "#/$defs/Refusal"
+        }
+      }
+    },
+    "ComponentType": {
+      "type": "string",
+      "description": "The fixed component set; a theme styles each, a plugin cannot add one (it proposes it to C12).",
+      "enum": [
+        "stat",
+        "ledger",
+        "matrix",
+        "series",
+        "list",
+        "waiting",
+        "form",
+        "catalogue",
+        "settings"
+      ]
+    },
+    "ViewKind": {
+      "type": "string",
+      "description": "`web` is the tab, `card` the Mini App card (at most three `stat` and one `waiting`), `settings` the form of the plugin's own data on its page in Settings → Plugins.",
+      "enum": [
+        "web",
+        "card",
+        "settings"
+      ]
+    },
+    "Component": {
+      "type": "object",
+      "description": "One component of a view, bound to a `client` tool of the plugin (or of a plugin in its `[[uses]]`, named by `plugin`).",
+      "required": [
+        "type",
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/ComponentType"
+        },
+        "id": {
+          "type": "string",
+          "description": "Its id, unique in the view.",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "title": {
+          "$ref": "#/$defs/Text"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "args": {
+          "type": "object",
+          "description": "The tool's arguments; the strings `$day` and `$today` are replaced by the client."
+        },
+        "plugin": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "metric": {
+          "type": "string",
+          "description": "The key of the tool's answer this component shows, such as `energy_kcal`; a `stat` without one whose answer has an array `stats` (items `{id, title, stat}`) shows one stat per item."
+        },
+        "metrics": {
+          "type": "array",
+          "description": "The keys a `matrix` or `series` shows.",
+          "items": {
+            "type": "string",
+            "description": "A key.",
+            "minLength": 1
+          }
+        },
+        "unit": {
+          "type": "string",
+          "description": "The unit shown."
+        },
+        "write_tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "fields": {
+          "type": "array",
+          "description": "The fields of a `form` (ADR-0165): it sends `args` with each field's value over them to `write_tool` (else `tool`), an empty field left out; a `form` without fields edits its `args` as JSON.",
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "maxItems": 16
+        }
+      }
+    },
+    "FormField": {
+      "type": "object",
+      "description": "One field of a `form` component.",
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The argument it fills.",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "label": {
+          "$ref": "#/$defs/Text"
+        },
+        "type": {
+          "$ref": "#/$defs/FormFieldType"
+        },
+        "default": {
+          "type": "string",
+          "description": "Its first value; `$day` and `$today` are replaced by the client."
+        }
+      }
+    },
+    "FormFieldType": {
+      "type": "string",
+      "description": "How a field is entered: free text, a whole or a decimal number, a date `YYYY-MM-DD`, a time `HH:MM`, or a yes/no box.",
+      "enum": [
+        "text",
+        "int",
+        "decimal",
+        "date",
+        "time",
+        "bool"
+      ]
+    },
+    "View": {
+      "type": "object",
+      "description": "A view spec (`views/web.json` or `views/card.json`): ordered components; the client renders, the plugin computes.",
+      "required": [
+        "view",
+        "components"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "view": {
+          "$ref": "#/$defs/ViewKind"
+        },
+        "components": {
+          "type": "array",
+          "description": "The components in order.",
+          "items": {
+            "$ref": "#/$defs/Component"
+          }
+        }
+      }
+    },
+    "StatState": {
+      "type": "string",
+      "description": "A value against its target: `met`, `over`, `under`, or `unknown` (no value, or no target).",
+      "enum": [
+        "met",
+        "over",
+        "under",
+        "unknown"
+      ]
+    },
+    "Stat": {
+      "type": "object",
+      "description": "What a `stat` component shows, inside a tool's answer: unknown is `null`, never 0.",
+      "required": [
+        "value",
+        "target",
+        "state",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The value; null when unknown."
+        },
+        "target": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The target in force; null when there is none.",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number",
+              "description": "Lower bound."
+            },
+            "max": {
+              "type": "number",
+              "description": "Upper bound."
+            }
+          }
+        },
+        "state": {
+          "$ref": "#/$defs/StatState"
+        },
+        "unit": {
+          "type": "string",
+          "description": "The unit."
+        },
+        "note": {
+          "type": "string",
+          "description": "A line a client shows under the value in place of the target when there is none, such as the period or a part left out of the value; absent for none."
+        }
+      }
+    },
+    "ClientOp": {
+      "type": "string",
+      "description": "A client socket operation (one request per connection). `core_settings` and `core_settings_set` read and set the core's own settings (`SettingEntry`, ADR-0139, ADR-0143), such as `summary_time`, the time of the one evening summary, the quiet window and the goal nudges'. `goals_context` (the engine, at the start of an owner turn) answers `GoalsContext`, at most one goal-nudge offer, and records the turn's time; `goals_nudged` (with `offer_id` and `used`) reports whether the reply used the offer and answers `GoalsNudged` (ADR-0143 section 5). `connectors` answers one `ConnectorEntry` per connector of the registry, in its order, each with the state its live check found (ADR-0159 section 6). `connector_authorize` (with `connector`, `dashboard` and `session`) answers `ConnectorAuthorization`, the consent page of an OAuth connector to open, and keeps its `state` for 10 minutes for that session; `connector_grant` (with `connector`, `session`, `state` and `code`) spends that state once and has the code exchanged and its grant stored, and answers `ConnectorGrant` (ADR-0159 section 6).",
+      "enum": [
+        "plugins",
+        "toggle",
+        "view",
+        "call",
+        "settings",
+        "settings_set",
+        "prompts",
+        "prompt",
+        "prompt_set",
+        "prompt_restore",
+        "waiting",
+        "core_settings",
+        "core_settings_set",
+        "goals_context",
+        "goals_nudged",
+        "connectors",
+        "connector_authorize",
+        "connector_grant"
+      ]
+    },
+    "Lang": {
+      "type": "string",
+      "description": "An install language.",
+      "enum": [
+        "ru",
+        "en"
+      ]
+    },
+    "ClientRequest": {
+      "type": "object",
+      "description": "One JSON line a client (`paseka-api`) writes to `plugins.socket`; the host answers one `ClientResponse` line and closes. Each op takes the fields its row names.",
+      "required": [
+        "op"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/ClientOp"
+        },
+        "lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "plugin": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "`toggle`: the new state."
+        },
+        "view": {
+          "$ref": "#/$defs/ViewKind"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "args": {
+          "type": "object",
+          "description": "`call`: the tool's arguments, with `$day` and `$today` already replaced."
+        },
+        "key": {
+          "type": "string",
+          "description": "`settings_set`, `core_settings_set`: the setting's key.",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "description": "`settings_set`, `core_settings_set`: the new value as text."
+        },
+        "valid_from": {
+          "$ref": "#/$defs/Day"
+        },
+        "id": {
+          "type": "string",
+          "description": "`prompt`, `prompt_set`, `prompt_restore`: the prompt id.",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "description": "`prompt_set`: the owner's text."
+        },
+        "offer_id": {
+          "type": "string",
+          "description": "`goals_nudged`: the `GoalOffer.id` reported.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "used": {
+          "type": "boolean",
+          "description": "`goals_nudged`: whether the final reply held the nudge."
+        },
+        "connector": {
+          "type": "string",
+          "description": "`connector_authorize`, `connector_grant`: the connector's name in the registry.",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "dashboard": {
+          "type": "string",
+          "description": "`connectors`, `connector_authorize`: the dashboard's address `api.url`, the base of an OAuth connector's redirect URI `<dashboard>/api/connectors/<name>/callback`.",
+          "pattern": "^https?://[^/]+$"
+        },
+        "session": {
+          "type": "string",
+          "description": "`connector_authorize`, `connector_grant`: an opaque id of the client's session that asked, never the session's secret; a consent's `state` is spent only by the session it was given to.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "state": {
+          "type": "string",
+          "description": "`connector_grant`: the `state` the consent page sent back.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "code": {
+          "type": "string",
+          "description": "`connector_grant`: the authorization code the consent page sent back; the host passes it on to the exchange and never keeps or logs it.",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      }
+    },
+    "ClientResponse": {
+      "type": "object",
+      "description": "The host's answer on the client socket: `ok` with `result`, or `refusal`.",
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the operation succeeded."
+        },
+        "result": {
+          "description": "`plugins`: `PluginEntry` list; `toggle`: one `PluginEntry`; `view`: a `View`; `call`: the tool's result; `settings`, `settings_set`: `SettingEntry` list or one; `prompts`: `PromptEntry` list; `prompt*`: a `PromptText`; `waiting`: `WaitingEntry` list; `core_settings`, `core_settings_set`: `SettingEntry` list or one; `goals_context`: `GoalsContext`; `goals_nudged`: `GoalsNudged`; `connectors`: `ConnectorEntry` list; `connector_authorize`: `ConnectorAuthorization`; `connector_grant`: `ConnectorGrant`."
+        },
+        "refusal": {
+          "$ref": "#/$defs/Refusal"
+        }
+      }
+    },
+    "GoalTone": {
+      "type": "string",
+      "description": "Deprecated (ADR-0143, amendment of the tone): the removed core setting `goal_nudges_tone`. A host never sends it; a reader ignores it. The goal line speaks in the agent's usual voice.",
+      "enum": [
+        "soft",
+        "straight",
+        "harsh"
+      ]
+    },
+    "GoalOfferItem": {
+      "type": "object",
+      "description": "One gap of an offer, with the plugin's own numbers.",
+      "required": [
+        "plugin",
+        "label",
+        "value",
+        "remaining",
+        "unit",
+        "period"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "label": {
+          "type": "string",
+          "description": "The goal's label as the plugin gave it.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "value": {
+          "type": "number",
+          "description": "The amount so far."
+        },
+        "min": {
+          "type": "number",
+          "description": "The minimum."
+        },
+        "remaining": {
+          "type": "number",
+          "description": "Left to the minimum.",
+          "minimum": 0
+        },
+        "unit": {
+          "type": "string",
+          "description": "The display unit.",
+          "maxLength": 16
+        },
+        "period": {
+          "$ref": "#/$defs/GoalPeriod"
+        }
+      }
+    },
+    "GoalOffer": {
+      "type": "object",
+      "description": "One goal-nudge offer for one owner turn: the gaps the agent may name in one line at the end of its reply, or say nothing.",
+      "required": [
+        "id",
+        "lang",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique per offer; `goals_nudged` reports it.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "tone": {
+          "$ref": "#/$defs/GoalTone"
+        },
+        "items": {
+          "type": "array",
+          "description": "At most three gaps, the largest share missing first.",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/GoalOfferItem"
+          }
+        }
+      }
+    },
+    "GoalsNone": {
+      "type": "string",
+      "description": "Why `goals_context` gave no offer: `off` (goal nudges are off), `quiet` (the quiet window), `last_call` (less than two hours before it), `max_per_day` (N used this logical day), `min_gap` (the last used less than M hours ago), `skip_pause` (one skipped less than 30 minutes ago), `pending` (one given less than 10 minutes ago is not reported yet), `paused` (the owner paused them), `no_gaps` (no item passes the filters).",
+      "enum": [
+        "off",
+        "quiet",
+        "last_call",
+        "max_per_day",
+        "min_gap",
+        "skip_pause",
+        "pending",
+        "paused",
+        "no_gaps"
+      ]
+    },
+    "GoalsContext": {
+      "type": "object",
+      "description": "The answer of `goals_context`: one `offer`, or `none` saying why there is none.",
+      "additionalProperties": false,
+      "properties": {
+        "offer": {
+          "$ref": "#/$defs/GoalOffer"
+        },
+        "none": {
+          "$ref": "#/$defs/GoalsNone"
+        }
+      }
+    },
+    "GoalsNudged": {
+      "type": "object",
+      "description": "The answer of `goals_nudged`: the offer and how it now counts (`used` toward N and M, or `skipped`, which starts the 30-minute pause).",
+      "required": [
+        "offer_id",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "offer_id": {
+          "type": "string",
+          "description": "The offer reported.",
+          "minLength": 1
+        },
+        "outcome": {
+          "type": "string",
+          "description": "`used` or `skipped`.",
+          "enum": [
+            "used",
+            "skipped"
+          ]
+        }
+      }
+    },
+    "PluginEntry": {
+      "type": "object",
+      "description": "An installed plugin as the Functions page shows it.",
+      "required": [
+        "name",
+        "version",
+        "class",
+        "enabled",
+        "title",
+        "summary",
+        "has_program",
+        "tabs",
+        "settings_count",
+        "reads",
+        "writes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "version": {
+          "type": "string",
+          "description": "Its version."
+        },
+        "class": {
+          "$ref": "#/$defs/PluginClass"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether it is on."
+        },
+        "title": {
+          "type": "string",
+          "description": "The checkbox text in the asked language."
+        },
+        "summary": {
+          "type": "string",
+          "description": "What turning it on makes the bot do, in the asked language."
+        },
+        "has_program": {
+          "type": "boolean",
+          "description": "Whether it has a program."
+        },
+        "tabs": {
+          "type": "array",
+          "description": "Its views: `web` when it has a tab, `card` when it has a card, `settings` when its settings page has a form of its own data.",
+          "items": {
+            "$ref": "#/$defs/ViewKind"
+          }
+        },
+        "settings_count": {
+          "type": "integer",
+          "description": "Its settings.",
+          "minimum": 0
+        },
+        "reads": {
+          "type": "array",
+          "description": "The data types its `[[reads]]` declares, in manifest order; empty when it declares none.",
+          "items": {
+            "$ref": "#/$defs/DataType"
+          }
+        },
+        "writes": {
+          "type": "array",
+          "description": "The data types its `[[writes]]` declares, in manifest order; empty when it declares none.",
+          "items": {
+            "$ref": "#/$defs/DataType"
+          }
+        }
+      }
+    },
+    "SettingEntry": {
+      "type": "object",
+      "description": "A setting with its current value.",
+      "required": [
+        "key",
+        "type",
+        "value",
+        "default",
+        "label",
+        "dated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Its key."
+        },
+        "type": {
+          "$ref": "#/$defs/SettingType"
+        },
+        "value": {
+          "type": "string",
+          "description": "The current value as text; empty when unset."
+        },
+        "default": {
+          "type": "string",
+          "description": "The default as text."
+        },
+        "label": {
+          "type": "string",
+          "description": "Its label in the asked language."
+        },
+        "dated": {
+          "type": "boolean",
+          "description": "Whether it is dated."
+        },
+        "valid_from": {
+          "$ref": "#/$defs/Day"
+        },
+        "options": {
+          "type": "array",
+          "description": "An `enum` or `set` setting's values.",
+          "items": {
+            "type": "string",
+            "description": "A value."
+          }
+        },
+        "option_labels": {
+          "type": "array",
+          "description": "An `enum` setting's value labels in the asked language, one per value of `options` in its order; absent when the plugin gives none.",
+          "items": {
+            "type": "string",
+            "description": "A label."
+          }
+        },
+        "unit": {
+          "type": "string",
+          "description": "Its unit."
+        }
+      }
+    },
+    "PromptEntry": {
+      "type": "object",
+      "description": "A prompt of an installed plugin.",
+      "required": [
+        "plugin",
+        "id",
+        "title",
+        "factory_sha256",
+        "overridden",
+        "made_against_older_factory"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "id": {
+          "type": "string",
+          "description": "Its id."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title in the asked language; the id when it has none."
+        },
+        "factory_sha256": {
+          "type": "string",
+          "description": "The sha256 of the factory text."
+        },
+        "overridden": {
+          "type": "boolean",
+          "description": "Whether the owner's override is in force."
+        },
+        "made_against_older_factory": {
+          "type": "boolean",
+          "description": "Whether the override was made against another factory text."
+        }
+      }
+    },
+    "PromptText": {
+      "type": "object",
+      "description": "A prompt's texts.",
+      "required": [
+        "factory_text",
+        "text",
+        "overridden",
+        "factory_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "factory_text": {
+          "type": "string",
+          "description": "The factory text."
+        },
+        "text": {
+          "type": "string",
+          "description": "The text in force: the override, or the factory text."
+        },
+        "overridden": {
+          "type": "boolean",
+          "description": "Whether an override is in force."
+        },
+        "factory_sha256": {
+          "type": "string",
+          "description": "The sha256 of the factory text."
+        }
+      }
+    },
+    "WaitingEntry": {
+      "type": "object",
+      "description": "An open question of an enabled plugin.",
+      "required": [
+        "plugin",
+        "id",
+        "question",
+        "options",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "$ref": "#/$defs/PluginName"
+        },
+        "id": {
+          "type": "string",
+          "description": "The plugin's id of the question."
+        },
+        "question": {
+          "type": "string",
+          "description": "The question in the owner's language."
+        },
+        "options": {
+          "type": "array",
+          "description": "Its answers to choose from; empty for a free answer.",
+          "items": {
+            "type": "string",
+            "description": "An option."
+          }
+        },
+        "created_at": {
+          "type": "integer",
+          "description": "When it was asked, Unix seconds.",
+          "minimum": 0
+        }
+      }
+    },
+    "ConnectorCapability": {
+      "type": "string",
+      "description": "What a connector gives (ADR-0159 section 2): typed `tools` for the agent's turns, a `source` of raw items for the archive (C11), a `storage` target for backups or files, or a model-free `service` the core uses.",
+      "enum": [
+        "tools",
+        "source",
+        "storage",
+        "service"
+      ]
+    },
+    "ConnectorState": {
+      "type": "string",
+      "description": "What a connector's live check found: `not_connected` (the stash lacks its secret), `connected` (the check passed) or `failing` (the check failed or could not run).",
+      "enum": [
+        "not_connected",
+        "connected",
+        "failing"
+      ]
+    },
+    "ConnectorEntry": {
+      "type": "object",
+      "description": "One connector of the registry with the state of its live check, `paseka-tg connector NAME` run by the host (ADR-0159 section 6). It names its secret and never carries the value.",
+      "required": [
+        "name",
+        "title",
+        "capabilities",
+        "secret",
+        "state",
+        "observed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The connector's name, as `paseka doctor` prints it.",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title in the request's language.",
+          "minLength": 1
+        },
+        "capabilities": {
+          "type": "array",
+          "description": "What it gives.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ConnectorCapability"
+          }
+        },
+        "secret": {
+          "type": "string",
+          "description": "The stash name of the secret its check sends, the name to give /secret.",
+          "minLength": 1
+        },
+        "state": {
+          "$ref": "#/$defs/ConnectorState"
+        },
+        "observed": {
+          "type": "string",
+          "description": "The check's line: what it found, or why it failed or could not run."
+        },
+        "todo": {
+          "type": "string",
+          "description": "With `failing` only: what the owner does next, such as sending the bot /secret with `secret`, checking again later or installing the release.",
+          "minLength": 1
+        },
+        "guide": {
+          "type": "array",
+          "description": "How the owner gets the credential, in the request's language: the steps in order, for a connector whose registry entry has a guide; absent otherwise.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ConnectorGuideStep"
+          }
+        },
+        "services": {
+          "type": "array",
+          "description": "An OAuth connector's services in registry order, each with whether its scope is granted by the stored consent; absent for another connector.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ConnectorService"
+          }
+        },
+        "redirect_uri": {
+          "type": "string",
+          "description": "An OAuth connector's exact redirect URI, `<dashboard>/api/connectors/<name>/callback`, which the owner registers with the OAuth client; absent for another connector or without `dashboard` in the request.",
+          "pattern": "^https?://"
+        }
+      }
+    },
+    "ConnectorGuideStep": {
+      "type": "object",
+      "description": "One step of a connector's guide.",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the owner does.",
+          "minLength": 1
+        },
+        "links": {
+          "type": "array",
+          "description": "The pages the step opens, in order; absent for none.",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^https://"
+          }
+        }
+      }
+    },
+    "ConnectorService": {
+      "type": "object",
+      "description": "One service of an OAuth connector, one scope of its consent.",
+      "required": [
+        "name",
+        "title",
+        "granted"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its name in the registry, such as `gmail`.",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title in the request's language.",
+          "minLength": 1
+        },
+        "granted": {
+          "type": "boolean",
+          "description": "Whether the stored consent grants its scope."
+        }
+      }
+    },
+    "ConnectorAuthorization": {
+      "type": "object",
+      "description": "The answer of `connector_authorize`: the consent page to open, or without a usable OAuth client what the owner does first. Exactly one of `url` and `todo`.",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "The consent page with every service's scope, offline access, the granted scopes included, a forced consent, the redirect URI and a fresh single-use `state`.",
+          "pattern": "^https://"
+        },
+        "todo": {
+          "type": "string",
+          "description": "What the owner does first, such as sending the bot /secret with the OAuth client.",
+          "minLength": 1
+        }
+      }
+    },
+    "ConnectorGrant": {
+      "type": "object",
+      "description": "The answer of `connector_grant`: whether the grant is stored, else why nothing was stored. It never carries the code, a token or a secret.",
+      "required": [
+        "granted"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "granted": {
+          "type": "boolean",
+          "description": "Whether the exchange passed and the grant is stored."
+        },
+        "reason": {
+          "$ref": "#/$defs/ConnectorGrantReason"
+        }
+      }
+    },
+    "ConnectorGrantReason": {
+      "type": "string",
+      "description": "Why `connector_grant` stored nothing: `state` (unknown, already spent, expired or another session's), `client` (no usable OAuth client in the stash) or `exchange` (the code exchange failed).",
+      "enum": [
+        "state",
+        "client",
+        "exchange"
+      ]
+    }
+  }
+}

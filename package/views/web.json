@@ -1,0 +1,71 @@
+{
+  "view": "web",
+  "components": [
+    {
+      "type": "stat",
+      "id": "today",
+      "title": {
+        "en": "Today",
+        "ru": "Сегодня"
+      },
+      "tool": "side_hustle_day",
+      "args": {
+        "day": "$day"
+      }
+    },
+    {
+      "type": "waiting",
+      "id": "waiting",
+      "title": {
+        "en": "Waiting for you",
+        "ru": "Ждёт вас"
+      },
+      "tool": "side_hustle_waiting",
+      "args": {},
+      "write_tool": "side_hustle_waiting"
+    },
+    {
+      "type": "list",
+      "id": "feed",
+      "title": {
+        "en": "Feed",
+        "ru": "Лента"
+      },
+      "tool": "side_hustle_feed",
+      "args": {
+        "limit": 50
+      }
+    },
+    {
+      "type": "list",
+      "id": "sent",
+      "title": {
+        "en": "Sent",
+        "ru": "Отправлено"
+      },
+      "tool": "side_hustle_feed",
+      "args": {
+        "state": "sent",
+        "limit": 20
+      }
+    },
+    {
+      "type": "list",
+      "id": "platforms",
+      "title": {
+        "en": "Platforms and their rules",
+        "ru": "Площадки и их правила"
+      },
+      "tool": "side_hustle_platforms",
+      "args": {}
+    },
+    {
+      "type": "settings",
+      "id": "settings",
+      "title": {
+        "en": "Settings",
+        "ru": "Настройки"
+      }
+    }
+  ]
+}

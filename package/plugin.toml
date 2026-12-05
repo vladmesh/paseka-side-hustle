@@ -1,0 +1,153 @@
+# The personal product plugin "Side gigs" for Paseka. Its JSON form is the C12 `Manifest`;
+# it is written in the strict TOML subset of Paseka (ADR-0119): `<key>_en` and `<key>_ru` are one
+# text per language. The plugin name uses an underscore, not a hyphen: the host asks every
+# plugin for its open questions with the tool `<name>_waiting`, and a tool name allows no hyphen.
+# Status: 0.0.1 is the skeleton (migrate and seed work, every tool answers `unavailable`); the
+# MVP sprint fills the tools in. See docs/spec.md.
+name = "side_hustle"
+version = "0.0.1"
+contract = "0.2.0"
+class = "product"
+default_enabled = false
+title_en = "Side gigs"
+title_ru = "Подработки"
+summary_en = "One feed of side gigs from a few platforms: each gig is found, scored, gets a draft reply, and is then sent by the assistant where the platform allows it, waits for you with its link and draft where it does not, or is skipped. Nothing is sent without your tap until you switch sending to immediate."
+summary_ru = "Одна лента подработок с нескольких площадок: заказ найден, оценён, у него черновик отклика; дальше ассистент отправляет его сам, где площадка это разрешает, или заказ ждёт вас со ссылкой и черновиком, или пропущен. Пока вы не включите немедленную отправку, без вашего нажатия ничего не уходит."
+program = "paseka-plugin-side-hustle"
+evals = "evals"
+
+# The program has no network and reads no files outside its package and store: the assistant
+# fetches gigs, writes drafts and sends replies with its own tools, and the program keeps the
+# state, the scores, the platform rules and the questions.
+[rights]
+network = []
+archive = []
+garden = []
+hive = false
+
+[budget]
+model_calls_per_day = 0
+usd_cents_per_day = 0
+
+[evening]
+tool = "side_hustle_day"
+text_en = "Side gigs today: found, sent, and waiting for your tap."
+text_ru = "Подработки за сегодня: найдено, отправлено и ждёт вашего нажатия."
+
+[[tool]]
+name = "side_hustle_ingest"
+kind = "write"
+faces = ["agent"]
+description_en = "Take new gigs from the job-pipeline digest (items as the digest writes them: source, id, title, url, text, posted, budget, extra) for the enabled platforms. The program maps each item to its platform, drops one it has seen, parses the budget, scores it against the owner's rate and keywords, and skips one below the minimum score with the reason. Answers the counts and the gigs that need a draft reply. Never invent a gig; pass the items as the digest gave them."
+description_ru = "Принять новые заказы из дайджеста job-pipeline (элементы как в дайджесте) для включённых площадок. Программа сопоставляет площадку, отбрасывает дубли, разбирает бюджет, оценивает заказ по ставке и ключевым словам и пропускает слабые с причиной. Отвечает счётчиками и заказами, которым нужен черновик."
+input = "schema/tools.json#/side_hustle_ingest/input"
+output = "schema/tools.json#/side_hustle_ingest/output"
+
+[[tool]]
+name = "side_hustle_draft"
+kind = "write"
+faces = ["agent", "client"]
+description_en = "Store the draft reply of a gig (a new version keeps the previous one) and move the gig on by its platform's mode: auto_send asks the owner one question «Send?» in «Ждёт вас» while sending is confirm_each, or puts the gig in the outbox when it is immediate; draft_and_link asks the owner to apply by hand with the link; notify_only keeps no draft. Answers the gig, its state and the question asked."
+description_ru = "Сохранить черновик отклика (новая версия хранит прежнюю) и продвинуть заказ по режиму площадки: auto_send — вопрос «Отправить?» в «Ждёт вас» (пока отправка с подтверждением) или сразу в исходящие; draft_and_link — просьба откликнуться самому по ссылке; notify_only — без черновика."
+input = "schema/tools.json#/side_hustle_draft/input"
+output = "schema/tools.json#/side_hustle_draft/output"
+
+[[tool]]
+name = "side_hustle_outbox"
+kind = "read"
+faces = ["agent"]
+description_en = "The gigs ready to be sent now (confirmed by the owner, or immediate), each with its channel and what to send, within the daily send cap. Send each with your own tool, then report it with side_hustle_mark; never send one that is not listed here."
+description_ru = "Заказы, готовые к отправке сейчас (подтверждены владельцем или немедленные), с каналом и текстом, в пределах дневного лимита. Отправить своим инструментом и отметить через side_hustle_mark; не из списка — не отправлять."
+input = "schema/tools.json#/side_hustle_outbox/input"
+output = "schema/tools.json#/side_hustle_outbox/output"
+
+[[tool]]
+name = "side_hustle_mark"
+kind = "write"
+faces = ["agent", "client"]
+description_en = "Record what happened to a gig: sent (with the channel's reference), failed (with the reason; the gig waits for the owner with its link), applied_by_owner, or skipped (with the reason). Answers the gig and its state."
+description_ru = "Отметить, что стало с заказом: отправлен (со ссылкой канала), не отправлен (с причиной; заказ ждёт владельца со ссылкой), откликнулся сам владелец, пропущен (с причиной)."
+input = "schema/tools.json#/side_hustle_mark/input"
+output = "schema/tools.json#/side_hustle_mark/output"
+
+[[tool]]
+name = "side_hustle_feed"
+kind = "read"
+faces = ["agent", "client"]
+description_en = "The one feed: gigs newest first with platform, title, score, state, link and the latest draft, optionally of one state or platform."
+description_ru = "Лента: заказы от новых к старым с площадкой, заголовком, оценкой, состоянием, ссылкой и последним черновиком; можно по состоянию или площадке."
+input = "schema/tools.json#/side_hustle_feed/input"
+output = "schema/tools.json#/side_hustle_feed/output"
+
+[[tool]]
+name = "side_hustle_day"
+kind = "read"
+faces = ["agent", "client"]
+description_en = "A day's numbers: gigs found, skipped, sent, and waiting for the owner, as stats."
+description_ru = "Цифры дня: найдено, пропущено, отправлено, ждёт владельца."
+input = "schema/tools.json#/side_hustle_day/input"
+output = "schema/tools.json#/side_hustle_day/output"
+
+[[tool]]
+name = "side_hustle_platforms"
+kind = "write"
+faces = ["agent", "client"]
+description_en = "The platform table: each platform's mode, the strongest mode its terms allow and the clause, its send channel and whether it is on. Change a mode or turn a platform on or off only when the owner asks; a mode above the platform's allowed one is refused."
+description_ru = "Таблица площадок: режим, самый сильный разрешённый правилами режим и пункт правил, канал отправки, включена ли. Менять только по просьбе владельца; режим сильнее разрешённого отклоняется."
+input = "schema/tools.json#/side_hustle_platforms/input"
+output = "schema/tools.json#/side_hustle_platforms/output"
+
+[[tool]]
+name = "side_hustle_waiting"
+kind = "write"
+faces = ["agent", "client"]
+description_en = "Open questions to the owner about gigs («Ждёт вас»): list them, or answer one with the owner's choice. «Send» on a send question puts the gig in the outbox; «Applied» or «Skip» on a link question closes the gig. The first answer, from the chat or the web, counts."
+description_ru = "Открытые вопросы владельцу о заказах («Ждёт вас»): список или ответ. «Отправить» кладёт заказ в исходящие; «Откликнулся» или «Пропустить» закрывает заказ. Засчитывается первый ответ."
+input = "schema/tools.json#/side_hustle_waiting/input"
+output = "schema/tools.json#/side_hustle_waiting/output"
+
+[[setting]]
+key = "rate_usd_h"
+type = "decimal"
+default = "50"
+label_en = "Your hourly rate, USD (a gig paying less per hour scores lower)"
+label_ru = "Ваша ставка в час, USD (заказ дешевле получает оценку ниже)"
+dated = false
+unit = "USD/h"
+
+[[setting]]
+key = "send_policy"
+type = "enum"
+default = "confirm_each"
+label_en = "Where a platform allows sending: ask before each send, or send at once"
+label_ru = "Где площадка разрешает отправку: спрашивать перед каждой или отправлять сразу"
+dated = false
+options = ["confirm_each", "immediate"]
+option_labels_en = ["Ask me before each send", "Send at once"]
+option_labels_ru = ["Спрашивать перед каждой отправкой", "Отправлять сразу"]
+
+[[setting]]
+key = "min_score"
+type = "int"
+default = "4"
+label_en = "Skip gigs scored below"
+label_ru = "Пропускать заказы с оценкой ниже"
+dated = false
+
+[[setting]]
+key = "daily_send_cap"
+type = "int"
+default = "5"
+label_en = "At most this many replies sent by the assistant per day"
+label_ru = "Не больше стольких откликов ассистента в день"
+dated = false
+
+[[input]]
+kind = "text"
+description_en = "The owner's words about a gig: send it, skip it, he applied himself, change the draft."
+description_ru = "Слова владельца о заказе: отправить, пропустить, откликнулся сам, поправить черновик."
+
+[[event]]
+name = "side_hustle.gig_sent"
+payload = "schema/events.json#/gig_sent"
+description_en = "A gig's reply was sent: its id, platform and day."

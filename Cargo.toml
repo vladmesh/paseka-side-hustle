@@ -1,0 +1,21 @@
+[package]
+name = "paseka-plugin-side-hustle"
+description = "The program of the personal Paseka plugin side_hustle (C12): one feed of side gigs, their scores, drafts, send states and questions."
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.89"
+license = "AGPL-3.0-only"
+repository = "https://github.com/vladmesh/paseka-side-hustle"
+publish = false
+
+[[bin]]
+name = "paseka-plugin-side-hustle"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,7 @@
+{
+  "llm": 3, "ai agent": 3, "agentic": 3, "multi-agent": 3, "langgraph": 4, "langchain": 3,
+  "rag": 2, "retrieval-augmented": 3, "evals": 3, "llm evaluation": 4, "red team": 3,
+  "mcp": 2, "openai": 2, "claude": 3, "anthropic": 3, "ai engineer": 3, "fine-tun": 2,
+  "python": 2, "rust": 2, "fastapi": 2, "postgres": 1, "docker": 1, "backend": 1,
+  "automation": 1, "telegram bot": 1, "long-term": 1, "senior": 1
+}

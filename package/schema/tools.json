@@ -1,0 +1,266 @@
+{
+  "side_hustle_ingest": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "source",
+              "id",
+              "title",
+              "url"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The digest's source, such as `himalayas` or `mail:Freelancer`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "text": {
+                "type": "string"
+              },
+              "posted": {
+                "type": [
+                  "number",
+                  "string",
+                  "null"
+                ]
+              },
+              "budget": {
+                "type": "string"
+              },
+              "extra": {
+                "type": "object",
+                "description": "Kept as given; `company_slug` and `job_slug` for Himalayas."
+              }
+            }
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{added, duplicates, skipped: [{source, id, why}], unknown_source: [source], need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}]}"
+    }
+  },
+  "side_hustle_draft": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gig_id",
+        "text"
+      ],
+      "properties": {
+        "gig_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "author": {
+          "type": "string",
+          "enum": [
+            "agent",
+            "owner"
+          ]
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{gig: {id, platform, title, url, state, draft_version}, asked?: {id, question, options}}"
+    }
+  },
+  "side_hustle_outbox": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "output": {
+      "type": "object",
+      "description": "{items: [{gig_id, platform, channel, url, title, draft, extra}], cap_left}"
+    }
+  },
+  "side_hustle_mark": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gig_id",
+        "outcome"
+      ],
+      "properties": {
+        "gig_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "sent",
+            "failed",
+            "applied_by_owner",
+            "skipped"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "description": "The channel's reference of a sent reply, such as a message id."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Required for failed and skipped."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{gig: {id, state, state_reason}, asked?: {id, question, options}}"
+    }
+  },
+  "side_hustle_feed": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "found",
+            "scored",
+            "drafted",
+            "confirm_send",
+            "outbox",
+            "waiting_owner",
+            "sent",
+            "applied_by_owner",
+            "skipped",
+            "failed"
+          ]
+        },
+        "platform": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{items: [{gig_id, day, at, platform, title, text, detail, url, score, state, draft}]} - `text` and `detail` are what the dashboard's list shows."
+    }
+  },
+  "side_hustle_day": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{day, found, skipped, sent, waiting, stats: [{id, title, stat}]} with C12 `Stat`s."
+    }
+  },
+  "side_hustle_platforms": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "key"
+          ],
+          "properties": {
+            "key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "auto_send",
+                "draft_and_link",
+                "notify_only"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{items: [{key, title, mode, max_mode, channel, enabled, tos_url, tos_clause}]}"
+    }
+  },
+  "side_hustle_waiting": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "option": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{answered?: {id, answer, gig: {id, state}}, open: [{id, question, options, created_at}]}"
+    }
+  }
+}

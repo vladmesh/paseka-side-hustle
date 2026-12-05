@@ -1,0 +1,22 @@
+[
+  {
+    "key": "himalayas",
+    "title": "Himalayas",
+    "mode": "auto_send",
+    "max_mode": "auto_send",
+    "channel": "himalayas_apply_link",
+    "sources": ["himalayas", "mail:Himalayas"],
+    "tos_url": "https://himalayas.app/terms",
+    "tos_clause": "30A: clauses 30 and 93 do not restrict the public API, job feeds and MCP server, or \"an AI assistant or other software acting for one individual or organisation that has authorised it (\\\"Personal Agent\\\")\", acting with their own account, truthfully, without bypassing a security feature, access control or use limit. 113(a): every Apply action must use the applicationLink supplied by Himalayas."
+  },
+  {
+    "key": "freelancer_com",
+    "title": "Freelancer.com",
+    "mode": "draft_and_link",
+    "max_mode": "draft_and_link",
+    "channel": "none",
+    "sources": ["mail:Freelancer"],
+    "tos_url": "https://www.freelancer.com/about/terms",
+    "tos_clause": "33. Access and Interference: \"you will not use any robot, spider, scraper or other automated means to access the Website via any means, including for the avoidance of doubt access to our API or application programming interface, for any purpose without our express written permission.\""
+  }
+]

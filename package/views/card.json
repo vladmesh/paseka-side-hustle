@@ -1,0 +1,28 @@
+{
+  "view": "card",
+  "components": [
+    {
+      "type": "stat",
+      "id": "today",
+      "title": {
+        "en": "Side gigs today",
+        "ru": "Подработки сегодня"
+      },
+      "tool": "side_hustle_day",
+      "args": {
+        "day": "$today"
+      }
+    },
+    {
+      "type": "waiting",
+      "id": "waiting",
+      "title": {
+        "en": "Waiting for you",
+        "ru": "Ждёт вас"
+      },
+      "tool": "side_hustle_waiting",
+      "args": {},
+      "write_tool": "side_hustle_waiting"
+    }
+  ]
+}
