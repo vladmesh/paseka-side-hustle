@@ -124,7 +124,7 @@ Keywords are a table seeded from `seed/keywords.json`, because C12 has no free-t
 ## Tests (DoD), all on synthetic data in `tests/`
 
 - Wire: `migrate`, `seed` once, a bad line is `invalid`, an unknown tool is `unknown_tool`, and a
-  call before `migrate` is `unavailable`. (The skeleton has the first three.)
+  call before `migrate` is `unavailable`.
 - Ingest:
   - dedupe;
   - an unknown source;

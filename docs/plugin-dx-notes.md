@@ -6,8 +6,8 @@ ADR-0129, ADR-0151, ADR-0154, `contracts/c12-plugin.schema.json`, the host
 `crates/core/src/plugins` and the dashboard `crates/api/src/web/views.js`.
 
 The goal was a personal plugin that lives in its own repository, the way a third-party author
-would build one. Each gap below is open as an issue in the Paseka product (`ulei`) in ummanu. The
-issue refs are in the table at the end.
+would build one. The gaps below are open as issues in the Paseka product (`ulei`) in ummanu, except
+where the table at the end says not filed yet. The issue refs are in that table.
 
 ## What was easy
 
@@ -177,6 +177,18 @@ skill, without a message to the owner.
 - the evals;
 - how to test without an install.
 
+### 11. The contract does not say which settings a request carries (low)
+
+- C12 `Request.settings` is "The owner's current settings, key to text". It does not say whether
+  a setting the owner never changed is present.
+- The host fills in every declared setting, the manifest's `default` included
+  (`request_settings` in `crates/core/src/plugins/host.rs`). Only the code says so.
+- An author who cannot read the host must guess whether a missing setting means its default (a
+  silent fallback) or a broken request (a refusal). This plugin refuses it as `invalid`.
+
+**Ask:** state in the schema that `settings` holds every `[[setting]]` of the manifest, the
+default when the owner set none.
+
 ## Issues in ummanu (product `ulei`)
 
 | # | Gap | Priority | Issue |
@@ -191,3 +203,4 @@ skill, without a message to the owner.
 | 8 | Free-text setting type | P3 | `issue:6398cdf939f3a16791eb` |
 | 9 | Host eval harness for outside plugins | P3 | `issue:5ce07c4b63f72d6a722c` |
 | 10 | Plugin author guide | P3 | `issue:6d7d373d0db8969793b8` |
+| 11 | Which settings a request carries | P3 | not filed yet |
