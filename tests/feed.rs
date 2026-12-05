@@ -4,35 +4,13 @@ mod common;
 
 use std::path::Path;
 
-use common::{NOW, call, ok, on, ready, refusal, run, sql};
+use common::{NOW, call, draft, ingest, ok, ready, refusal, result, run, sql, strong, weak};
 use serde_json::{Value, json};
 
 const FEED: &str = "side_hustle_feed";
-const DAY: &str = "side_hustle_day";
+const DAY_TOOL: &str = "side_hustle_day";
 const PLATFORMS: &str = "side_hustle_platforms";
 const DAY_SECONDS: i64 = 86_400;
-
-/// A digest item; `strong` scores above `min_score`, else it scores 0 and is skipped.
-fn item(source: &str, id: &str, strong: bool) -> Value {
-    let (title, budget) = if strong {
-        (format!("Rust LLM evals {id}"), "$60-80/hr")
-    } else {
-        (format!("Logo design {id}"), "")
-    };
-    json!({
-        "source": source, "id": id, "title": title,
-        "url": format!("https://gigs.example/{id}"), "text": "Remote contract.", "budget": budget
-    })
-}
-
-/// Ingests `items` on `day` at `now`; answers the ingest result.
-fn ingest(dir: &Path, items: Value, day: &str, now: i64) -> Value {
-    ok(run(&on(
-        call(dir, "side_hustle_ingest", json!({ "items": items })),
-        day,
-        now,
-    )))
-}
 
 /// The gig id of the digest item `id`.
 fn gig_id(dir: &Path, id: &str) -> i64 {
@@ -44,30 +22,11 @@ fn gig_id(dir: &Path, id: &str) -> i64 {
         .expect("gig row")
 }
 
-fn draft(dir: &Path, id: &str, send_policy: &str, day: &str) -> Value {
-    let mut r = on(
-        call(
-            dir,
-            "side_hustle_draft",
-            json!({"gig_id": gig_id(dir, id), "text": format!("Draft for {id}.")}),
-        ),
-        day,
-        NOW,
-    );
-    r["settings"]["send_policy"] = json!(send_policy);
-    ok(run(&r))
-}
-
-fn feed(dir: &Path, args: Value) -> Vec<Value> {
-    ok(run(&call(dir, FEED, args)))["items"]
+/// The digest ids of feed items, in order.
+fn ids(items: &Value) -> Vec<String> {
+    items
         .as_array()
         .expect("items[]")
-        .clone()
-}
-
-/// The digest ids of feed items, in order.
-fn ids(items: &[Value]) -> Vec<String> {
-    items
         .iter()
         .map(|i| {
             i["url"]
@@ -84,25 +43,24 @@ fn the_feed_lists_newest_first_with_filters_a_limit_and_the_latest_draft() {
     let dir = ready("feed-list");
     ingest(
         &dir,
-        json!([
-            item("himalayas", "h-1", true),
-            item("mail:Freelancer", "f-1", true)
-        ]),
+        json!([strong("himalayas", "h-1"), strong("mail:Freelancer", "f-1")]),
         "2026-12-04",
         NOW - DAY_SECONDS,
     );
     ingest(
         &dir,
-        json!([
-            item("himalayas", "h-2", true),
-            item("himalayas", "h-3", false)
-        ]),
+        json!([strong("himalayas", "h-2"), weak("himalayas", "h-3")]),
         "2026-12-05",
         NOW,
     );
-    draft(&dir, "h-2", "confirm_each", "2026-12-05");
+    ok(draft(
+        &dir,
+        gig_id(&dir, "h-2"),
+        "confirm_each",
+        "2026-12-05",
+    ));
 
-    let all = feed(&dir, json!({}));
+    let all = result(&dir, FEED, json!({}))["items"].clone();
     assert_eq!(ids(&all), ["h-3", "h-2", "f-1", "h-1"]);
     assert_eq!(
         all[1],
@@ -112,7 +70,7 @@ fn the_feed_lists_newest_first_with_filters_a_limit_and_the_latest_draft() {
             "text": "Himalayas · Rust LLM evals h-2",
             "detail": "confirm_send · score 9 · https://gigs.example/h-2",
             "url": "https://gigs.example/h-2", "score": 9, "state": "confirm_send",
-            "draft": "Draft for h-2.",
+            "draft": "Hello, a fictional draft.",
         })
     );
     assert_eq!(all[3]["day"], json!("2026-12-04"));
@@ -123,19 +81,26 @@ fn the_feed_lists_newest_first_with_filters_a_limit_and_the_latest_draft() {
         json!("skipped · score 0 · https://gigs.example/h-3")
     );
 
-    assert_eq!(ids(&feed(&dir, json!({"state": "skipped"}))), ["h-3"]);
     assert_eq!(
-        ids(&feed(&dir, json!({"platform": "freelancer_com"}))),
+        ids(&result(&dir, FEED, json!({"state": "skipped"}))["items"]),
+        ["h-3"]
+    );
+    assert_eq!(
+        ids(&result(&dir, FEED, json!({"platform": "freelancer_com"}))["items"]),
         ["f-1"]
     );
     assert_eq!(
-        ids(&feed(
+        ids(&result(
             &dir,
+            FEED,
             json!({"platform": "himalayas", "state": "scored"})
-        )),
+        )["items"]),
         ["h-1"]
     );
-    assert_eq!(ids(&feed(&dir, json!({"limit": 2}))), ["h-3", "h-2"]);
+    assert_eq!(
+        ids(&result(&dir, FEED, json!({"limit": 2}))["items"]),
+        ["h-3", "h-2"]
+    );
     assert_eq!(
         refusal(&run(&call(&dir, FEED, json!({"platform": "upwork"})))),
         "not_found"
@@ -157,24 +122,15 @@ fn the_feed_lists_newest_first_with_filters_a_limit_and_the_latest_draft() {
 #[test]
 fn the_feed_shows_an_unknown_score_as_unknown_never_zero() {
     let dir = ready("feed-unknown-score");
-    ingest(
-        &dir,
-        json!([item("himalayas", "h-1", true)]),
-        "2026-12-05",
-        NOW,
-    );
+    ingest(&dir, json!([strong("himalayas", "h-1")]), "2026-12-05", NOW);
     sql(&dir, "UPDATE gig SET score = NULL");
-    let item = &feed(&dir, json!({}))[0];
+    let item = &result(&dir, FEED, json!({}))["items"][0];
     assert_eq!(item["score"], Value::Null);
     assert_eq!(
         item["detail"],
         json!("scored · score unknown · https://gigs.example/h-1")
     );
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn day(dir: &Path, args: Value) -> Value {
-    ok(run(&call(dir, DAY, args)))
 }
 
 /// `(id, value, state)` of each stat.
@@ -203,38 +159,42 @@ fn unknown_stats() -> Vec<(String, Value, String)> {
 #[test]
 fn a_day_counts_its_own_changes_and_null_before_the_first_ingest() {
     let dir = ready("day");
-    let before_any = day(&dir, json!({}));
+    let before_any = result(&dir, DAY_TOOL, json!({}));
     assert_eq!(before_any["found"], Value::Null);
     assert_eq!(stats(&before_any), unknown_stats());
 
     ingest(
         &dir,
-        json!([
-            item("himalayas", "h-1", true),
-            item("himalayas", "h-2", false)
-        ]),
+        json!([strong("himalayas", "h-1"), weak("himalayas", "h-2")]),
         "2026-12-03",
         NOW - 2 * DAY_SECONDS,
     );
     ingest(
         &dir,
-        json!([
-            item("mail:Freelancer", "f-1", true),
-            item("himalayas", "h-3", true)
-        ]),
+        json!([strong("mail:Freelancer", "f-1"), strong("himalayas", "h-3")]),
         "2026-12-05",
         NOW,
     );
-    draft(&dir, "h-3", "confirm_each", "2026-12-05");
-    draft(&dir, "f-1", "confirm_each", "2026-12-05");
-    draft(&dir, "h-1", "immediate", "2026-12-05");
+    ok(draft(
+        &dir,
+        gig_id(&dir, "h-3"),
+        "confirm_each",
+        "2026-12-05",
+    ));
+    ok(draft(
+        &dir,
+        gig_id(&dir, "f-1"),
+        "confirm_each",
+        "2026-12-05",
+    ));
+    ok(draft(&dir, gig_id(&dir, "h-1"), "immediate", "2026-12-05"));
     ok(run(&call(
         &dir,
         "side_hustle_mark",
         json!({"gig_id": gig_id(&dir, "h-1"), "outcome": "sent", "ref": "msg-fict-1"}),
     )));
 
-    let today = day(&dir, json!({}));
+    let today = result(&dir, DAY_TOOL, json!({}));
     assert_eq!(
         (
             &today["day"],
@@ -254,7 +214,7 @@ fn a_day_counts_its_own_changes_and_null_before_the_first_ingest() {
     assert_eq!(
         today["stats"][2],
         json!({
-            "id": "sent", "title": {"en": "Sent"},
+            "id": "sent", "title": {"en": "Sent", "ru": "Отправлено"},
             "stat": {"value": 1, "target": {"max": 5}, "state": "under", "unit": ""},
         })
     );
@@ -263,14 +223,14 @@ fn a_day_counts_its_own_changes_and_null_before_the_first_ingest() {
         json!({"value": 2, "target": null, "state": "unknown", "unit": ""})
     );
 
-    let first = day(&dir, json!({"day": "2026-12-03"}));
+    let first = result(&dir, DAY_TOOL, json!({"day": "2026-12-03"}));
     assert_eq!(
         (&first["found"], &first["skipped"], &first["sent"]),
         (&json!(2), &json!(1), &json!(0))
     );
     assert_eq!(first["waiting"], Value::Null, "waiting is today's snapshot");
 
-    let quiet = day(&dir, json!({"day": "2026-12-04"}));
+    let quiet = result(&dir, DAY_TOOL, json!({"day": "2026-12-04"}));
     assert_eq!(
         stats(&quiet),
         [
@@ -281,7 +241,7 @@ fn a_day_counts_its_own_changes_and_null_before_the_first_ingest() {
         ]
     );
 
-    let earlier = day(&dir, json!({"day": "2026-12-02"}));
+    let earlier = result(&dir, DAY_TOOL, json!({"day": "2026-12-02"}));
     assert_eq!(
         (
             &earlier["found"],
@@ -294,14 +254,10 @@ fn a_day_counts_its_own_changes_and_null_before_the_first_ingest() {
     assert_eq!(stats(&earlier), unknown_stats());
 
     assert_eq!(
-        refusal(&run(&call(&dir, DAY, json!({"day": "5 Dec"})))),
+        refusal(&run(&call(&dir, DAY_TOOL, json!({"day": "5 Dec"})))),
         "invalid"
     );
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn platforms(dir: &Path, args: Value) -> Value {
-    run(&call(dir, PLATFORMS, args))
 }
 
 /// The platform `key` of a table answer.
@@ -317,7 +273,7 @@ fn platform<'a>(answer: &'a Value, key: &str) -> &'a Value {
 #[test]
 fn platforms_list_every_platform_with_its_rules_and_list_text() {
     let dir = ready("platforms-list");
-    let table = ok(platforms(&dir, json!({})));
+    let table = ok(run(&call(&dir, PLATFORMS, json!({}))));
     let keys: Vec<&str> = table["items"]
         .as_array()
         .expect("items[]")
@@ -356,12 +312,13 @@ fn platforms_list_every_platform_with_its_rules_and_list_text() {
 #[test]
 fn a_mode_above_max_mode_is_refused_and_an_unknown_key_is_not_found() {
     let dir = ready("platforms-refuse");
-    let out = platforms(
+    let out = run(&call(
         &dir,
+        PLATFORMS,
         json!({"set": {"key": "freelancer_com", "mode": "auto_send", "enabled": false}}),
-    );
+    ));
     assert_eq!(refusal(&out), "invalid");
-    let freelancer = ok(platforms(&dir, json!({})));
+    let freelancer = ok(run(&call(&dir, PLATFORMS, json!({}))));
     let freelancer = platform(&freelancer, "freelancer_com");
     assert_eq!(
         (&freelancer["mode"], &freelancer["enabled"]),
@@ -369,14 +326,19 @@ fn a_mode_above_max_mode_is_refused_and_an_unknown_key_is_not_found() {
         "a refused set changes nothing"
     );
     assert_eq!(
-        refusal(&platforms(
+        refusal(&run(&call(
             &dir,
+            PLATFORMS,
             json!({"set": {"key": "upwork", "enabled": false}})
-        )),
+        ))),
         "not_found"
     );
     assert_eq!(
-        refusal(&platforms(&dir, json!({"set": {"key": "himalayas"}}))),
+        refusal(&run(&call(
+            &dir,
+            PLATFORMS,
+            json!({"set": {"key": "himalayas"}})
+        ))),
         "invalid"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -387,37 +349,46 @@ fn a_mode_change_applies_to_the_next_draft() {
     let dir = ready("platforms-mode");
     ingest(
         &dir,
-        json!([
-            item("himalayas", "h-1", true),
-            item("himalayas", "h-2", true)
-        ]),
+        json!([strong("himalayas", "h-1"), strong("himalayas", "h-2")]),
         "2026-12-05",
         NOW,
     );
     assert_eq!(
-        draft(&dir, "h-1", "confirm_each", "2026-12-05")["gig"]["state"],
+        ok(draft(
+            &dir,
+            gig_id(&dir, "h-1"),
+            "confirm_each",
+            "2026-12-05"
+        ))["gig"]["state"],
         json!("confirm_send")
     );
-    let table = ok(platforms(
+    let table = ok(run(&call(
         &dir,
+        PLATFORMS,
         json!({"set": {"key": "himalayas", "mode": "draft_and_link"}}),
-    ));
+    )));
     assert_eq!(
         platform(&table, "himalayas")["mode"],
         json!("draft_and_link")
     );
-    let drafted = draft(&dir, "h-2", "confirm_each", "2026-12-05");
+    let drafted = ok(draft(
+        &dir,
+        gig_id(&dir, "h-2"),
+        "confirm_each",
+        "2026-12-05",
+    ));
     assert_eq!(drafted["gig"]["state"], json!("waiting_owner"));
     assert_eq!(drafted["asked"]["options"], json!(["Applied", "Skip"]));
     assert_eq!(
-        feed(&dir, json!({"state": "confirm_send"}))[0]["title"],
+        result(&dir, FEED, json!({"state": "confirm_send"}))["items"][0]["title"],
         json!("Rust LLM evals h-1"),
         "a gig drafted before the change keeps its state"
     );
-    let table = ok(platforms(
+    let table = ok(run(&call(
         &dir,
+        PLATFORMS,
         json!({"set": {"key": "himalayas", "mode": "auto_send"}}),
-    ));
+    )));
     assert_eq!(platform(&table, "himalayas")["mode"], json!("auto_send"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -425,10 +396,11 @@ fn a_mode_change_applies_to_the_next_draft() {
 #[test]
 fn a_disabled_platform_is_skipped_by_ingest_until_it_is_on_again() {
     let dir = ready("platforms-enabled");
-    let table = ok(platforms(
+    let table = ok(run(&call(
         &dir,
+        PLATFORMS,
         json!({"set": {"key": "freelancer_com", "enabled": false}}),
-    ));
+    )));
     let freelancer = platform(&table, "freelancer_com");
     assert_eq!(freelancer["enabled"], json!(false));
     assert_eq!(
@@ -437,7 +409,7 @@ fn a_disabled_platform_is_skipped_by_ingest_until_it_is_on_again() {
     );
     let off = ingest(
         &dir,
-        json!([item("mail:Freelancer", "f-1", true)]),
+        json!([strong("mail:Freelancer", "f-1")]),
         "2026-12-05",
         NOW,
     );
@@ -446,13 +418,14 @@ fn a_disabled_platform_is_skipped_by_ingest_until_it_is_on_again() {
         off["skipped"],
         json!([{"source": "mail:Freelancer", "id": "f-1", "why": "platform freelancer_com is off"}])
     );
-    ok(platforms(
+    ok(run(&call(
         &dir,
+        PLATFORMS,
         json!({"set": {"key": "freelancer_com", "enabled": true}}),
-    ));
+    )));
     let on_again = ingest(
         &dir,
-        json!([item("mail:Freelancer", "f-1", true)]),
+        json!([strong("mail:Freelancer", "f-1")]),
         "2026-12-05",
         NOW,
     );

@@ -4,22 +4,11 @@ mod common;
 
 use std::path::Path;
 
-use common::{NOW, call, fresh_store, ok, ready, refusal, run, sql};
+use common::{DAY, NOW, call, fresh_store, ingest, item, ready, refusal, run, sql};
 use paseka_plugin_side_hustle::store;
 use serde_json::{Value, json};
 
 const INGEST: &str = "side_hustle_ingest";
-
-fn ingest(dir: &Path, items: Value) -> Value {
-    ok(run(&call(dir, INGEST, json!({ "items": items }))))
-}
-
-fn item(source: &str, id: &str, title: &str, text: &str, budget: &str) -> Value {
-    json!({
-        "source": source, "id": id, "title": title,
-        "url": format!("https://gigs.example/{id}"), "text": text, "budget": budget
-    })
-}
 
 /// `(from_state, to_state, why, at)` of a gig's events, oldest first.
 fn events(dir: &Path, platform: &str, id: &str) -> Vec<(Option<String>, String, String, i64)> {
@@ -172,6 +161,8 @@ fn ingest_scores_skips_dedupes_and_lists_unknown_sources() {
             item("mail:Elsewhere", "e-2", "Anything else", "", ""),
             strong,
         ]),
+        DAY,
+        NOW,
     );
 
     assert_eq!(result["added"], json!(4));
@@ -259,6 +250,8 @@ fn ingest_scores_skips_dedupes_and_lists_unknown_sources() {
             "",
             "$10/hr"
         )]),
+        DAY,
+        NOW,
     );
     assert_eq!(again["added"], json!(0));
     assert_eq!(again["duplicates"], json!(1));
@@ -297,6 +290,8 @@ fn a_disabled_platform_skips_and_notify_only_needs_no_draft() {
                 "$90/hr"
             ),
         ]),
+        DAY,
+        NOW,
     );
     assert_eq!(result["added"], json!(1));
     assert_eq!(
@@ -311,7 +306,12 @@ fn a_disabled_platform_skips_and_notify_only_needs_no_draft() {
 #[test]
 fn an_eur_budget_converts_only_with_the_calls_rate() {
     let dir = ready("eur");
-    ingest(&dir, json!([item("himalayas", "h-1", "Rust", "", "€90/h")]));
+    ingest(
+        &dir,
+        json!([item("himalayas", "h-1", "Rust", "", "€90/h")]),
+        DAY,
+        NOW,
+    );
     let with_rate = run(&call(
         &dir,
         INGEST,

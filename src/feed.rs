@@ -169,13 +169,18 @@ pub fn day(conn: &Connection, ctx: &Ctx<'_>, args: &DayArgs) -> Result<Value, Fa
         None
     };
     let stats = [
-        ("found", "Found", stat(found, None)),
-        ("skipped", "Skipped", stat(skipped, None)),
-        ("sent", "Sent", stat(sent, Some(cap))),
-        ("waiting", "Waiting for you", stat(waiting, None)),
+        ("found", "Found", "Найдено", stat(found, None)),
+        ("skipped", "Skipped", "Пропущено", stat(skipped, None)),
+        ("sent", "Sent", "Отправлено", stat(sent, Some(cap))),
+        (
+            "waiting",
+            "Waiting for you",
+            "Ждёт вас",
+            stat(waiting, None),
+        ),
     ]
     .into_iter()
-    .map(|(id, en, stat)| json!({"id": id, "title": {"en": en}, "stat": stat}))
+    .map(|(id, en, ru, stat)| json!({"id": id, "title": {"en": en, "ru": ru}, "stat": stat}))
     .collect::<Vec<_>>();
     Ok(json!({
         "day": day,
