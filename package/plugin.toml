@@ -2,9 +2,8 @@
 # it is written in the strict TOML subset of Paseka (ADR-0119): `<key>_en` and `<key>_ru` are one
 # text per language. The plugin name uses an underscore, not a hyphen: the host asks every
 # plugin for its open questions with the tool `<name>_waiting`, and a tool name allows no hyphen.
-# Status: 0.0.1 (migrate, seed, side_hustle_ingest, side_hustle_draft, side_hustle_outbox,
-# side_hustle_mark and side_hustle_waiting work; side_hustle_feed, side_hustle_day and
-# side_hustle_platforms answer `unavailable`); the MVP sprint fills them in. See docs/spec.md.
+# Status: 0.0.1 (migrate, seed and all eight tools work; the skill and the evals are still to
+# come). See docs/spec.md.
 name = "side_hustle"
 version = "0.0.1"
 contract = "0.2.0"

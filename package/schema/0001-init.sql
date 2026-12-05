@@ -55,9 +55,19 @@ CREATE TABLE gig_event (
     id         INTEGER PRIMARY KEY,
     gig_id     INTEGER NOT NULL REFERENCES gig(id),
     at         INTEGER NOT NULL,
+    day        TEXT NOT NULL,                     -- the logical day YYYY-MM-DD of the change
     from_state TEXT,
     to_state   TEXT NOT NULL,
     why        TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX gig_event_day ON gig_event (day, to_state);
+
+-- One row per side_hustle_ingest call: a day before the first one has no record of the feed.
+CREATE TABLE ingest_run (
+    id  INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,                            -- the logical day YYYY-MM-DD of the call
+    at  INTEGER NOT NULL
 );
 
 CREATE TABLE waiting (

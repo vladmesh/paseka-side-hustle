@@ -4,48 +4,16 @@ mod common;
 
 use std::path::Path;
 
-use common::{NOW, call, ok, ready, refusal, run, sql};
+use common::{
+    DAY, NOW, answer, call, call_on, draft, new_gig, ok, open_questions, ready, refusal, run, sql,
+};
 use paseka_plugin_side_hustle::store;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const DRAFT: &str = "side_hustle_draft";
 const WAITING: &str = "side_hustle_waiting";
 const MARK: &str = "side_hustle_mark";
 const OUTBOX: &str = "side_hustle_outbox";
-
-/// A call of `tool` with `send_policy` set and the logical day `day`.
-fn call_on(dir: &Path, tool: &str, args: Value, send_policy: &str, day: &str) -> Value {
-    let mut r = call(dir, tool, args);
-    r["settings"]["send_policy"] = json!(send_policy);
-    r["context"]["day"] = json!(day);
-    run(&r)
-}
-
-/// Ingests one strong fictional gig of `source`; answers its id.
-fn gig(dir: &Path, source: &str, id: &str) -> i64 {
-    let result = ok(run(&call(
-        dir,
-        "side_hustle_ingest",
-        json!({"items": [{
-            "source": source, "id": id, "title": format!("Rust LLM evals {id}"),
-            "url": format!("https://gigs.example/{id}"), "text": "Remote contract.",
-            "budget": "$60-80/hr", "extra": {"company_slug": "acme-fict", "job_slug": id}
-        }]}),
-    )));
-    result["need_draft"][0]["gig_id"]
-        .as_i64()
-        .expect("a gig that needs a draft")
-}
-
-fn draft(dir: &Path, gig: i64, policy: &str) -> Value {
-    call_on(
-        dir,
-        DRAFT,
-        json!({"gig_id": gig, "text": "Hello, a fictional draft."}),
-        policy,
-        "2026-12-05",
-    )
-}
 
 fn state(dir: &Path, gig: i64) -> (String, String) {
     store::open(dir)
@@ -81,25 +49,6 @@ fn path(states: &[&str]) -> Vec<(Option<String>, String)> {
             )
         })
         .collect()
-}
-
-fn open(dir: &Path) -> Vec<Value> {
-    ok(run(&call(dir, WAITING, json!({}))))["open"]
-        .as_array()
-        .expect("open[]")
-        .clone()
-}
-
-fn answer(dir: &Path, id: &Value, option: &str) -> Value {
-    run(&call(
-        dir,
-        WAITING,
-        json!({"answer": {"id": id, "option": option}}),
-    ))
-}
-
-fn mark(dir: &Path, args: Value) -> Value {
-    call_on(dir, MARK, args, "confirm_each", "2026-12-05")
 }
 
 #[test]
@@ -158,8 +107,8 @@ fn every_mode_and_send_policy_lands_in_its_state_with_its_question() {
                 "UPDATE platform SET mode = '{mode}', channel = '{channel}' WHERE key = 'himalayas'"
             ),
         );
-        let id = gig(&dir, "himalayas", "h-1");
-        let result = ok(draft(&dir, id, policy));
+        let id = new_gig(&dir, "himalayas", "h-1");
+        let result = ok(draft(&dir, id, policy, DAY));
         let case = format!("{mode} {channel} {policy}");
         assert_eq!(result["gig"]["state"], json!(to), "{case}");
         assert_eq!(result["gig"]["draft_version"], json!(1), "{case}");
@@ -169,7 +118,7 @@ fn every_mode_and_send_policy_lands_in_its_state_with_its_question() {
             path(&["found", "scored", "drafted", to]),
             "{case}"
         );
-        let open = open(&dir);
+        let open = open_questions(&dir);
         match options {
             Some(options) => {
                 assert_eq!(result["asked"]["options"], *options, "{case}");
@@ -205,12 +154,16 @@ fn every_mode_and_send_policy_lands_in_its_state_with_its_question() {
 fn a_notify_only_gig_is_refused_a_draft_under_either_policy() {
     for policy in ["confirm_each", "immediate"] {
         let dir = ready(&format!("notify-{policy}"));
-        let id = gig(&dir, "himalayas", "h-1");
+        let id = new_gig(&dir, "himalayas", "h-1");
         sql(
             &dir,
             "UPDATE platform SET mode = 'notify_only' WHERE key = 'himalayas'",
         );
-        assert_eq!(refusal(&draft(&dir, id, policy)), "invalid", "{policy}");
+        assert_eq!(
+            refusal(&draft(&dir, id, policy, DAY)),
+            "invalid",
+            "{policy}"
+        );
         assert_eq!(state(&dir, id).0, "scored");
         let drafts: i64 = store::open(&dir)
             .expect("store opens")
@@ -224,8 +177,8 @@ fn a_notify_only_gig_is_refused_a_draft_under_either_policy() {
 #[test]
 fn a_redraft_adds_a_version_and_asks_nothing_more() {
     let dir = ready("redraft");
-    let id = gig(&dir, "mail:Freelancer", "f-1");
-    let first = ok(draft(&dir, id, "confirm_each"));
+    let id = new_gig(&dir, "mail:Freelancer", "f-1");
+    let first = ok(draft(&dir, id, "confirm_each", DAY));
     assert_eq!(first["gig"]["state"], json!("waiting_owner"));
     let mut by_owner = call(
         &dir,
@@ -237,7 +190,7 @@ fn a_redraft_adds_a_version_and_asks_nothing_more() {
     assert_eq!(second["gig"]["state"], json!("waiting_owner"));
     assert_eq!(second["gig"]["draft_version"], json!(2));
     assert!(second.get("asked").is_none(), "{second}");
-    assert_eq!(open(&dir).len(), 1);
+    assert_eq!(open_questions(&dir).len(), 1);
     let versions: Vec<(i64, String, String)> = store::open(&dir)
         .expect("store opens")
         .prepare("SELECT version, text, author FROM draft WHERE gig_id = ?1 ORDER BY version")
@@ -262,16 +215,37 @@ fn a_redraft_adds_a_version_and_asks_nothing_more() {
 }
 
 #[test]
+fn a_draft_text_over_8000_characters_is_invalid() {
+    let dir = ready("draft-length");
+    let id = new_gig(&dir, "himalayas", "h-1");
+    let long = run(&call(
+        &dir,
+        DRAFT,
+        json!({"gig_id": id, "text": "é".repeat(8001)}),
+    ));
+    assert_eq!(refusal(&long), "invalid");
+    assert_eq!(state(&dir, id).0, "scored", "a refused draft moves nothing");
+    let at_limit = run(&call(
+        &dir,
+        DRAFT,
+        json!({"gig_id": id, "text": "é".repeat(8000)}),
+    ));
+    assert_eq!(ok(at_limit)["gig"]["draft_version"], json!(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_closed_or_unknown_gig_takes_no_draft() {
     let dir = ready("draft-closed");
-    let id = gig(&dir, "mail:Freelancer", "f-1");
-    ok(draft(&dir, id, "confirm_each"));
-    ok(mark(
+    let id = new_gig(&dir, "mail:Freelancer", "f-1");
+    ok(draft(&dir, id, "confirm_each", DAY));
+    ok(run(&call(
         &dir,
+        MARK,
         json!({"gig_id": id, "outcome": "skipped", "reason": "too far"}),
-    ));
-    assert_eq!(refusal(&draft(&dir, id, "confirm_each")), "conflict");
-    assert_eq!(refusal(&draft(&dir, 999, "confirm_each")), "not_found");
+    )));
+    assert_eq!(refusal(&draft(&dir, id, "confirm_each", DAY)), "conflict");
+    assert_eq!(refusal(&draft(&dir, 999, "confirm_each", DAY)), "not_found");
     assert_eq!(
         refusal(&call_on(
             &dir,
@@ -288,13 +262,13 @@ fn a_closed_or_unknown_gig_takes_no_draft() {
 #[test]
 fn waiting_lists_open_questions_oldest_first_in_the_host_shape() {
     let dir = ready("waiting-list");
-    let first = gig(&dir, "himalayas", "h-1");
-    let second = gig(&dir, "mail:Freelancer", "f-1");
-    ok(draft(&dir, first, "confirm_each"));
+    let first = new_gig(&dir, "himalayas", "h-1");
+    let second = new_gig(&dir, "mail:Freelancer", "f-1");
+    ok(draft(&dir, first, "confirm_each", DAY));
     let mut later = call(&dir, DRAFT, json!({"gig_id": second, "text": "Fictional."}));
     later["context"]["now"] = json!(NOW + 60);
     ok(run(&later));
-    let open = open(&dir);
+    let open = open_questions(&dir);
     assert_eq!(open.len(), 2);
     assert_eq!(
         open[0],
@@ -323,8 +297,8 @@ fn waiting_lists_open_questions_oldest_first_in_the_host_shape() {
 #[test]
 fn send_moves_to_the_outbox_and_a_second_answer_is_a_conflict() {
     let dir = ready("waiting-send");
-    let id = gig(&dir, "himalayas", "h-1");
-    let asked = ok(draft(&dir, id, "confirm_each"))["asked"]["id"].clone();
+    let id = new_gig(&dir, "himalayas", "h-1");
+    let asked = ok(draft(&dir, id, "confirm_each", DAY))["asked"]["id"].clone();
     assert_eq!(refusal(&answer(&dir, &asked, "Applied")), "invalid");
     assert_eq!(refusal(&answer(&dir, &json!("999"), "Send")), "not_found");
     let result = ok(answer(&dir, &asked, "Send"));
@@ -349,10 +323,10 @@ fn send_moves_to_the_outbox_and_a_second_answer_is_a_conflict() {
 #[test]
 fn skip_and_applied_close_the_gig() {
     let dir = ready("waiting-close");
-    let skipped = gig(&dir, "himalayas", "h-1");
-    let applied = gig(&dir, "mail:Freelancer", "f-1");
-    let skip_q = ok(draft(&dir, skipped, "confirm_each"))["asked"]["id"].clone();
-    let applied_q = ok(draft(&dir, applied, "confirm_each"))["asked"]["id"].clone();
+    let skipped = new_gig(&dir, "himalayas", "h-1");
+    let applied = new_gig(&dir, "mail:Freelancer", "f-1");
+    let skip_q = ok(draft(&dir, skipped, "confirm_each", DAY))["asked"]["id"].clone();
+    let applied_q = ok(draft(&dir, applied, "confirm_each", DAY))["asked"]["id"].clone();
     let numeric: i64 = skip_q.as_str().expect("id").parse().expect("number");
     ok(answer(&dir, &json!(numeric), "Skip"));
     let mut ru = call(
@@ -374,40 +348,47 @@ fn skip_and_applied_close_the_gig() {
             "applied_by_owner"
         ])
     );
-    assert!(open(&dir).is_empty());
+    assert!(open_questions(&dir).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn mark_sent_needs_a_ref_and_the_outbox_and_emits_ids_only() {
     let dir = ready("mark-sent");
-    let id = gig(&dir, "himalayas", "h-1");
-    ok(draft(&dir, id, "confirm_each"));
+    let id = new_gig(&dir, "himalayas", "h-1");
+    ok(draft(&dir, id, "confirm_each", DAY));
     assert_eq!(
-        refusal(&mark(
+        refusal(&run(&call(
             &dir,
+            MARK,
             json!({"gig_id": id, "outcome": "sent", "ref": "m-1"})
-        )),
+        ))),
         "conflict"
     );
-    let asked = open(&dir)[0]["id"].clone();
+    let asked = open_questions(&dir)[0]["id"].clone();
     ok(answer(&dir, &asked, "Send"));
     assert_eq!(
-        refusal(&mark(&dir, json!({"gig_id": id, "outcome": "sent"}))),
+        refusal(&run(&call(
+            &dir,
+            MARK,
+            json!({"gig_id": id, "outcome": "sent"})
+        ))),
         "invalid"
     );
     assert_eq!(
-        refusal(&mark(
+        refusal(&run(&call(
             &dir,
+            MARK,
             json!({"gig_id": id, "outcome": "sent", "ref": " "})
-        )),
+        ))),
         "invalid"
     );
     assert_eq!(
-        refusal(&mark(
+        refusal(&run(&call(
             &dir,
+            MARK,
             json!({"gig_id": 999, "outcome": "sent", "ref": "m-1"})
-        )),
+        ))),
         "not_found"
     );
 
@@ -441,10 +422,11 @@ fn mark_sent_needs_a_ref_and_the_outbox_and_emits_ids_only() {
         ("msg-fict-1", "2026-12-06")
     );
     assert_eq!(
-        refusal(&mark(
+        refusal(&run(&call(
             &dir,
+            MARK,
             json!({"gig_id": id, "outcome": "skipped", "reason": "late"})
-        )),
+        ))),
         "conflict"
     );
     assert_eq!(
@@ -464,16 +446,21 @@ fn mark_sent_needs_a_ref_and_the_outbox_and_emits_ids_only() {
 #[test]
 fn mark_failed_reopens_with_the_link_question() {
     let dir = ready("mark-failed");
-    let id = gig(&dir, "himalayas", "h-1");
-    ok(draft(&dir, id, "immediate"));
+    let id = new_gig(&dir, "himalayas", "h-1");
+    ok(draft(&dir, id, "immediate", DAY));
     assert_eq!(
-        refusal(&mark(&dir, json!({"gig_id": id, "outcome": "failed"}))),
+        refusal(&run(&call(
+            &dir,
+            MARK,
+            json!({"gig_id": id, "outcome": "failed"})
+        ))),
         "invalid"
     );
-    let result = ok(mark(
+    let result = ok(run(&call(
         &dir,
+        MARK,
         json!({"gig_id": id, "outcome": "failed", "reason": "ats_form"}),
-    ));
+    )));
     assert_eq!(
         result["gig"],
         json!({"id": id, "state": "waiting_owner", "state_reason": "ats_form"})
@@ -483,7 +470,7 @@ fn mark_failed_reopens_with_the_link_question() {
         json!("Apply by hand: Rust LLM evals h-1 https://gigs.example/h-1")
     );
     assert_eq!(result["asked"]["options"], json!(["Applied", "Skip"]));
-    let open = open(&dir);
+    let open = open_questions(&dir);
     assert_eq!(open.len(), 1);
     assert_eq!(open[0]["id"], result["asked"]["id"]);
     assert_eq!(
@@ -491,10 +478,11 @@ fn mark_failed_reopens_with_the_link_question() {
         ("waiting_owner".to_owned(), "ats_form".to_owned())
     );
     assert_eq!(
-        refusal(&mark(
+        refusal(&run(&call(
             &dir,
+            MARK,
             json!({"gig_id": id, "outcome": "failed", "reason": "again"})
-        )),
+        ))),
         "conflict",
         "only an outbox gig fails"
     );
@@ -504,40 +492,44 @@ fn mark_failed_reopens_with_the_link_question() {
 #[test]
 fn mark_applied_and_skipped_close_the_gig_and_its_question() {
     let dir = ready("mark-close");
-    let applied = gig(&dir, "himalayas", "h-1");
-    let skipped = gig(&dir, "mail:Freelancer", "f-1");
-    let applied_q = ok(draft(&dir, applied, "confirm_each"))["asked"]["id"].clone();
-    ok(draft(&dir, skipped, "confirm_each"));
+    let applied = new_gig(&dir, "himalayas", "h-1");
+    let skipped = new_gig(&dir, "mail:Freelancer", "f-1");
+    let applied_q = ok(draft(&dir, applied, "confirm_each", DAY))["asked"]["id"].clone();
+    ok(draft(&dir, skipped, "confirm_each", DAY));
     assert_eq!(
-        refusal(&mark(
+        refusal(&run(&call(
             &dir,
+            MARK,
             json!({"gig_id": skipped, "outcome": "skipped"})
-        )),
+        ))),
         "invalid"
     );
-    ok(mark(
+    ok(run(&call(
         &dir,
+        MARK,
         json!({"gig_id": applied, "outcome": "applied_by_owner"}),
-    ));
-    let result = ok(mark(
+    )));
+    let result = ok(run(&call(
         &dir,
+        MARK,
         json!({"gig_id": skipped, "outcome": "skipped", "reason": "not a fit"}),
-    ));
+    )));
     assert_eq!(
         result["gig"],
         json!({"id": skipped, "state": "skipped", "state_reason": "not a fit"})
     );
     assert_eq!(state(&dir, applied).0, "applied_by_owner");
     assert!(
-        open(&dir).is_empty(),
+        open_questions(&dir).is_empty(),
         "every mark closes the gig's question"
     );
     assert_eq!(refusal(&answer(&dir, &applied_q, "Send")), "conflict");
     assert_eq!(
-        refusal(&mark(
+        refusal(&run(&call(
             &dir,
+            MARK,
             json!({"gig_id": applied, "outcome": "applied_by_owner"})
-        )),
+        ))),
         "conflict"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -547,7 +539,7 @@ fn mark_applied_and_skipped_close_the_gig_and_its_question() {
 fn the_daily_send_cap_holds_within_a_day_and_resets_on_the_next() {
     let dir = ready("outbox");
     let ids: Vec<i64> = (1..=3)
-        .map(|i| gig(&dir, "himalayas", &format!("h-{i}")))
+        .map(|i| new_gig(&dir, "himalayas", &format!("h-{i}")))
         .collect();
     for (i, id) in ids.iter().enumerate() {
         let mut r = call(
@@ -579,10 +571,11 @@ fn the_daily_send_cap_holds_within_a_day_and_resets_on_the_next() {
     assert_eq!(first["items"][1]["gig_id"], json!(ids[1]));
 
     for id in &ids[..2] {
-        ok(mark(
+        ok(run(&call(
             &dir,
+            MARK,
             json!({"gig_id": id, "outcome": "sent", "ref": format!("m-{id}")}),
-        ));
+        )));
     }
     let capped = outbox("2026-12-05");
     assert_eq!(capped, json!({"items": [], "cap_left": 0}));

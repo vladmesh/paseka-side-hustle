@@ -52,22 +52,11 @@ fn migrate_then_seed_once_loads_the_platform_table() {
 }
 
 #[test]
-fn a_call_before_migrate_and_an_unbuilt_tool_are_refused_not_crashed() {
+fn a_call_before_migrate_is_refused_not_crashed() {
     let dir = fresh_store("call");
     let early = run(&call(&dir, "side_hustle_feed", json!({})));
     assert_eq!(early["ok"], json!(false));
     assert_eq!(early["refusal"]["code"], json!("unavailable"));
-
-    run(&request(&dir, "migrate"));
-    let later = run(&call(&dir, "side_hustle_feed", json!({})));
-    assert_eq!(later["ok"], json!(false));
-    assert_eq!(later["type"], json!("response"));
-    assert!(
-        later["refusal"]["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("side_hustle_feed")
-    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -179,26 +179,76 @@ fn number(chars: &[char], start: usize) -> (f64, bool, usize) {
     (digits.parse().unwrap_or(0.0), kilo, end)
 }
 
-/// The first amount of `lower` and, when a range follows it, the second; else the first twice.
+fn is_marker(c: char) -> bool {
+    c == '$' || c == '€' || OTHER_SYMBOLS.contains(&c)
+}
+
+fn is_code(word: &str) -> bool {
+    matches!(word, "usd" | "eur" | "euro" | "euros") || OTHER_CODES.contains(&word)
+}
+
+/// Whether a currency symbol or code stands right before `start`, spaces aside.
+fn marked_before(chars: &[char], start: usize) -> bool {
+    let end = chars[..start]
+        .iter()
+        .rposition(|c| !c.is_whitespace())
+        .map_or(0, |i| i + 1);
+    if end > 0 && is_marker(chars[end - 1]) {
+        return true;
+    }
+    let word: String = chars[..end]
+        .iter()
+        .rev()
+        .take_while(|c| c.is_alphabetic())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    is_code(&word)
+}
+
+/// Whether a currency symbol or code follows an amount ending at `end`, spaces aside, and is
+/// not the prefix of a next amount.
+fn marked_after(chars: &[char], end: usize) -> bool {
+    let skip = |from: usize| {
+        (from..chars.len())
+            .find(|&i| !chars[i].is_whitespace())
+            .unwrap_or(chars.len())
+    };
+    let at = skip(end);
+    let Some(&c) = chars.get(at) else {
+        return false;
+    };
+    let marker_end = if is_marker(c) {
+        at + 1
+    } else {
+        let word: String = chars[at..]
+            .iter()
+            .take_while(|c| c.is_alphabetic())
+            .collect();
+        if !is_code(&word) {
+            return false;
+        }
+        at + word.chars().count()
+    };
+    !chars
+        .get(skip(marker_end))
+        .is_some_and(char::is_ascii_digit)
+}
+
+/// The first amount of `lower` anchored to a currency symbol or code and, when a range follows
+/// it, the second; else the first twice.
 fn amounts(lower: &str) -> Option<(f64, f64)> {
     let chars: Vec<char> = lower.chars().collect();
-    let start = (0..chars.len()).find(|&i| {
-        let word: String = chars[..i]
-            .iter()
-            .rev()
-            .take_while(|c| c.is_alphabetic())
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        chars[i].is_ascii_digit()
-            && !(i > 0 && chars[i - 1].is_ascii_digit())
-            && (word.is_empty()
-                || word == "usd"
-                || word == "eur"
-                || OTHER_CODES.contains(&word.as_str()))
-    })?;
-    let (first, first_k, end) = number(&chars, start);
+    let (first, first_k, end) = (0..chars.len())
+        .filter(|&i| {
+            chars[i].is_ascii_digit()
+                && !(i > 0 && (chars[i - 1].is_ascii_digit() || matches!(chars[i - 1], '.' | ',')))
+        })
+        .find_map(|i| {
+            let found = number(&chars, i);
+            (marked_before(&chars, i) || marked_after(&chars, found.2)).then_some(found)
+        })?;
     let first_value = if first_k { first * 1000.0 } else { first };
     let Some(next) = (end..chars.len()).find(|&i| chars[i].is_ascii_digit()) else {
         return Some((first_value, first_value));

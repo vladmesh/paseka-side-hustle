@@ -1,7 +1,5 @@
 //! The program of the personal Paseka plugin `side_hustle`: one C12 `Request` in, one
-//! `Response` out. `migrate`, `seed`, `side_hustle_ingest`, `side_hustle_draft`,
-//! `side_hustle_outbox`, `side_hustle_mark` and `side_hustle_waiting` work; the other tools of
-//! the manifest answer `unavailable` until they are built (docs/spec.md).
+//! `Response` out: `migrate`, `seed` and the eight tools of the manifest (docs/spec.md).
 //!
 //! The C12 wire types are written here by hand: Paseka's `paseka-contracts` crate is not
 //! published, so a plugin outside the Paseka repository cannot depend on its generated types
@@ -9,9 +7,11 @@
 //! request is accepted and ignored, so a newer host's extra fields do not break it.
 
 pub mod budget;
+pub mod feed;
 pub mod flow;
 pub mod gig;
 pub mod ingest;
+pub mod platforms;
 pub mod store;
 pub mod tools;
 pub mod wire;

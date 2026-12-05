@@ -10,6 +10,9 @@ use crate::gig::{self, CLOSED, Choice, Gig, Kind, move_to};
 use crate::tools::{Ctx, Done, Fail, conflict, internal, invalid};
 use crate::wire::EventOut;
 
+/// The longest draft text, in characters (`schema/tools.json`).
+const MAX_DRAFT_CHARS: usize = 8000;
+
 /// The states in which a gig takes a new draft version without moving.
 const DRAFTED: [&str; 4] = ["drafted", "confirm_send", "waiting_owner", "outbox"];
 
@@ -83,10 +86,16 @@ fn next(ctx: &Ctx<'_>, platform: &Platform) -> Result<(&'static str, Option<Kind
 ///
 /// # Errors
 /// `not_found` for an unknown gig, `conflict` for a closed or unscored one, `invalid` for an
-/// empty text or a `notify_only` platform.
+/// empty or too long text or a `notify_only` platform.
 pub fn draft(conn: &mut Connection, ctx: &Ctx<'_>, args: &DraftArgs) -> Result<Value, Fail> {
     if args.text.trim().is_empty() {
         return Err(invalid("a draft text is not empty"));
+    }
+    let chars = args.text.chars().count();
+    if chars > MAX_DRAFT_CHARS {
+        return Err(invalid(format!(
+            "a draft text of {chars} characters: at most {MAX_DRAFT_CHARS}"
+        )));
     }
     let author = args.author.unwrap_or(if ctx.by_owner {
         Author::Owner
@@ -122,14 +131,14 @@ pub fn draft(conn: &mut Connection, ctx: &Ctx<'_>, args: &DraftArgs) -> Result<V
     let mut asked = None;
     if gig.state == "scored" {
         let why = format!("draft v{version} by {}", author.as_str());
-        move_to(&tx, gig.id, "scored", "drafted", &why, ctx.now)?;
+        move_to(&tx, ctx, gig.id, "scored", "drafted", &why)?;
         let (to, question) = next(ctx, &platform)?;
         let why = match (to, platform.mode.as_str()) {
             ("waiting_owner", "auto_send") => "no send channel: apply by hand".to_owned(),
             ("waiting_owner", mode) => format!("{mode}: apply by hand"),
             _ => format!("send_policy {}", ctx.setting("send_policy")?),
         };
-        move_to(&tx, gig.id, "drafted", to, &why, ctx.now)?;
+        move_to(&tx, ctx, gig.id, "drafted", to, &why)?;
         to.clone_into(&mut gig.state);
         if let Some(kind) = question {
             asked = Some(gig::ask(&tx, ctx, &gig, kind)?);
@@ -204,7 +213,7 @@ pub fn waiting(conn: &mut Connection, ctx: &Ctx<'_>, args: &WaitingArgs) -> Resu
                 gig.id, gig.state
             )));
         }
-        move_to(&tx, gig.id, &gig.state, to, why, ctx.now)?;
+        move_to(&tx, ctx, gig.id, &gig.state, to, why)?;
         gig::close_questions(&tx, gig.id, &answer.option, ctx.now)?;
         out["answered"] = json!({
             "id": id.to_string(),
@@ -303,7 +312,7 @@ pub fn mark(conn: &mut Connection, ctx: &Ctx<'_>, args: &MarkArgs) -> Result<Don
         )));
     }
     gig::close_questions(&tx, gig.id, outcome.as_str(), ctx.now)?;
-    move_to(&tx, gig.id, &gig.state, to, &why, ctx.now)?;
+    move_to(&tx, ctx, gig.id, &gig.state, to, &why)?;
     let mut events = Vec::new();
     if outcome == Outcome::Sent {
         tx.execute(

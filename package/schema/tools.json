@@ -182,7 +182,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{items: [{gig_id, day, at, platform, title, text, detail, url, score, state, draft}]} - `text` and `detail` are what the dashboard's list shows."
+      "description": "{items: [{gig_id, day, at, platform, title, text, detail, url, score, state, draft}]} - newest first by `at` (when found, Unix seconds), then id; `day` is the logical day it was found. `text` is `<platform title> · <title>` and `detail` is `<state> · score N · <url>` (score `unknown` when null), what the dashboard's list shows; `score` is null when unknown and `draft` is the latest version or null. An unknown `platform` is `not_found`."
     }
   },
   "side_hustle_day": {
@@ -198,7 +198,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{day, found, skipped, sent, waiting, stats: [{id, title, stat}]} with C12 `Stat`s."
+      "description": "{day, found, skipped, sent, waiting, stats: [{id, title, stat}]} with C12 `Stat`s, for `day` (default the request's day). `found`, `skipped` and `sent` count the gigs that entered that state on the day; `waiting` is the gigs waiting for the owner now, null for any other day. Every count is null (its stat `unknown`) for a day the store has no record of: before the first ingest, or after the request's day. The `sent` stat has the target `{max: daily_send_cap}`."
     }
   },
   "side_hustle_platforms": {
@@ -234,7 +234,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{items: [{key, title, mode, max_mode, channel, enabled, tos_url, tos_clause}]}"
+      "description": "{items: [{key, title, text, detail, mode, max_mode, channel, enabled, tos_url, tos_clause}]} by key, after `set` when given. `text` is the title and `detail` is `on|off · <mode> (max <max_mode>) · channel <channel>`, what the dashboard's list shows. A mode above `max_mode`, or a set that changes nothing, is `invalid` and leaves the platform as it was; an unknown key is `not_found`."
     }
   },
   "side_hustle_waiting": {
