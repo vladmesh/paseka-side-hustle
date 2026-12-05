@@ -33,7 +33,7 @@ the Paseka repository was like.
 - `src/` is the program `paseka-plugin-side-hustle`. It reads one C12 `Request` line on stdin and
   writes one `Response` line on stdout.
 - `contracts/c12-plugin.schema.json` is the C12 schema, vendored from `pasekahq/paseka` at
-  `601b583f`.
+  `021b72ba`.
 - `ci/check_package.py` checks the package against that schema and the host's conventions.
 - `tools/digest_to_ingest.py` turns the job-pipeline digest's `items.jsonl` after a cursor into
   `side_hustle_ingest` calls; the assistant runs it after each digest run.
