@@ -10,8 +10,9 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.0.1, in progress.** The package, the store's schema and seed, the program's `migrate`
-and `seed`, all eight tools, the assistant's skill and the evals are in place. The spec is
+Status: **0.0.2, in progress.** The package speaks C12 1.0.0, the contract Paseka requires from
+v0.1.0. The package, the store's schema and seed, the program's `migrate` and `seed`, all eight
+tools, the assistant's skill and the evals are in place. The spec is
 [docs/spec.md](docs/spec.md).
 
 | Platform | Mode | Why |
@@ -32,9 +33,10 @@ the Paseka repository was like.
   - `views/`, `skills/` and `evals/`.
 - `src/` is the program `paseka-plugin-side-hustle`. It reads one C12 `Request` line on stdin and
   writes one `Response` line on stdout.
-- `contracts/c12-plugin.schema.json` is the C12 schema, vendored from `pasekahq/paseka` at
-  `021b72ba`.
+- `contracts/c12-plugin.schema.json` is the C12 1.0.0 schema, vendored from `pasekahq/paseka` at
+  `681efc9a`.
 - `ci/check_package.py` checks the package against that schema and the host's conventions.
+- `ci/assemble_package.sh` assembles the install archive from `package/` and the built program.
 - `tools/digest_to_ingest.py` turns the job-pipeline digest's `items.jsonl` after a cursor into
   `side_hustle_ingest` calls; the assistant runs it after each digest run.
 
@@ -50,8 +52,26 @@ python3 -m unittest discover -s tools -p "test_*.py"
 
 ## Install
 
-Paseka has no install path for a plugin outside its release yet; see gap 1 of the DX notes. Until
-it has one, this plugin is not installed anywhere.
+Paseka installs a plugin from a folder or an archive with `paseka plugin install <folder|archive>`
+(pasekahq/paseka#658). Every CI run on `main` and on a pull request builds the package: the job
+`release` uploads the artifact `side_hustle-package`, which holds
+
+- `side_hustle-<version>.tar.gz`: one top directory `side_hustle/` with the files of `package/`
+  and the program, built static for `x86_64-unknown-linux-musl`, at
+  `side_hustle/bin/paseka-plugin-side-hustle`;
+- `SHA256SUMS` for it.
+
+On the Paseka host (x86_64 Linux):
+
+```sh
+gh run download <run-id> --repo vladmesh/paseka-side-hustle --name side_hustle-package
+sha256sum -c SHA256SUMS
+paseka plugin install side_hustle-0.0.2.tar.gz
+paseka plugin enable side_hustle
+```
+
+The plugin is off until it is enabled. Its line in the evening summary appears once the core
+setting `summary_time` is set.
 
 ## License
 
