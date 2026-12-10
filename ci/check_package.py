@@ -4,8 +4,12 @@
 Paseka has no `paseka plugin check` for an author (docs/plugin-dx-notes.md, gap 3), so this
 script does what the host does at enable time, as far as it can be read from the contract:
 
-- package/plugin.toml read with tomllib (a superset of Paseka's strict TOML subset), its
+- package/plugin.toml read with tomllib (a superset of Paseka's strict TOML subset), refused when
+  it holds a key C12 1.0.0 removed (with the host's line naming its replacement), its
   `<key>_en`/`<key>_ru` pairs folded into C12 `Text` objects, validated as `$defs/Manifest`;
+- `contract` is one the host of C12 1.0.0 accepts, and the host's load checks of
+  `Package::read` (crates/core/src/plugins/manifest.rs): tool names unique, `[goals]` and the
+  `evening = true` schedule name a `read` tool, a job names a `write` tool every 15m or more;
 - every tool's `input`/`output` pointer resolves in the package, and the input is a JSON Schema;
 - every view in package/views validates as `$defs/View` and names only the plugin's tools;
 - the host conventions that the schema does not state: tool names start with `<name>_`, a
@@ -28,6 +32,28 @@ PACKAGE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "package"
 SCHEMA = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "contracts" / "c12-plugin.schema.json"
 
 MODES = ["notify_only", "draft_and_link", "auto_send"]
+
+# The C12 version of the vendored schema (pasekahq/paseka crates/core/src/plugins/manifest.rs
+# `CONTRACT`): the host accepts its own major at a minor up to its own.
+CONTRACT = (1, 0)
+
+# The keys C12 1.0.0 removed, each with the line the host refuses it with in any contract version
+# (crates/core/src/plugins/manifest.rs `REMOVED`). `None` is the table itself.
+REMOVED = [
+    ("budget", None, "`[budget]` is removed in C12 1.0; delete it"),
+    ("input", None, "`[[input]]` is removed in C12 1.0; describe inputs in the tool descriptions"),
+    ("uses", "events", "`[[uses]] events` went with `[[on]]`; delete it"),
+    ("evening", None, "`[evening]` is removed in C12 1.0; use a `[[schedule]]` with `evening = true` "
+     "naming a read tool whose run emits one `notify`"),
+    ("prompt", None, "`[[prompt]]` is removed in C12 1.0; use a `[[setting]]` of type `text_long`"),
+    ("event", None, "`[[event]]` is removed in C12 1.0; use an own type `x.<author>.<type>` written by "
+     "one package and read with `[[reads]]`, its change event `data.<type>`"),
+    ("on", None, "`[[on]]` is removed in C12 1.0; read an own type's change event `data.<type>` with "
+     "`[[reads]]`"),
+]
+
+# The keys an `evening = true` schedule does not take (`check_evening`).
+NOT_EVENING = ["cron", "every", "at_setting", "day_setting", "days", "text"]
 
 
 def fold_texts(table):
@@ -56,6 +82,65 @@ def manifest_of(raw):
     return manifest
 
 
+def removed_keys(raw):
+    """The host's line for each key C12 removed that `raw` holds."""
+    lines = []
+    for table, key, line in REMOVED:
+        value = raw.get(table)
+        if value is None:
+            continue
+        rows = value if isinstance(value, list) else [value]
+        if key is None or any(isinstance(row, dict) and key in row for row in rows):
+            lines.append(line)
+    return lines
+
+
+def contract_ok(text):
+    parts = str(text).split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return False
+    major, minor = int(parts[0]), int(parts[1])
+    return major == CONTRACT[0] and minor <= CONTRACT[1]
+
+
+def every_seconds(text):
+    units = {"m": 60, "h": 3600, "d": 86400}
+    if not text or text[-1] not in units or not text[:-1].isdigit() or int(text[:-1]) == 0:
+        return None
+    return int(text[:-1]) * units[text[-1]]
+
+
+def check_schedules(manifest, tools):
+    """The host's checks of `[[schedule]]` this package can meet: the evening one and jobs."""
+    errors = []
+    evening = []
+    for schedule in manifest.get("schedule", []):
+        sid = schedule.get("id")
+        tool = schedule.get("tool")
+        if schedule.get("evening") is True:
+            evening.append(sid)
+            if manifest.get("class") == "connector":
+                errors.append(f"schedule {sid}: a connector has no evening schedule")
+            for key in NOT_EVENING:
+                if key in schedule:
+                    errors.append(f"schedule {sid}: an evening schedule takes no {key}")
+            if tool is None:
+                errors.append(f"schedule {sid}: an evening schedule names its read tool in tool")
+            elif tools.get(tool, {}).get("kind") != "read":
+                errors.append(f"schedule {sid}: evening tool {tool} is not a read tool of the plugin")
+            continue
+        job = tool is not None and not any(k in schedule for k in ("cron", "at_setting", "text"))
+        if job and "every" in schedule:
+            seconds = every_seconds(schedule["every"])
+            if seconds is None or seconds < 900:
+                errors.append(f"schedule {sid}: every {schedule['every']!r} is not an interval of at least 15m")
+            if tools.get(tool, {}).get("kind") != "write":
+                errors.append(f"schedule {sid}: tool {tool} is not a write tool of the plugin")
+    if len(evening) > 1:
+        errors.append(f"schedule {evening[1]}: a plugin has one evening schedule, and {evening[0]} is one")
+    return errors
+
+
 def resolve(pointer_ref):
     file_part, _, pointer = pointer_ref.partition("#")
     node = json.loads((PACKAGE / file_part).read_text(encoding="utf-8"))
@@ -72,6 +157,7 @@ def main():
         return Draft202012Validator({"$defs": schema["$defs"], "$ref": f"#/$defs/{definition}"})
 
     raw = tomllib.loads((PACKAGE / "plugin.toml").read_text(encoding="utf-8"))
+    errors.extend(f"plugin.toml: {line}" for line in removed_keys(raw))
     manifest = manifest_of(raw)
     for e in validator("Manifest").iter_errors(manifest):
         errors.append(f"plugin.toml: {'/'.join(map(str, e.absolute_path))}: {e.message}")
@@ -79,7 +165,16 @@ def main():
     name = manifest.get("name", "")
     if "-" in name:
         errors.append(f"plugin name {name!r} has a hyphen: the host's `<name>_waiting` would not be a tool name")
-    tools = {t["name"]: t for t in manifest.get("tool", [])}
+    if not contract_ok(manifest.get("contract", "")):
+        errors.append(f"contract {manifest.get('contract')} is not supported by C12 {CONTRACT[0]}.{CONTRACT[1]}")
+    tool_list = manifest.get("tool", [])
+    tools = {t["name"]: t for t in tool_list}
+    if len(tools) != len(tool_list):
+        errors.append("a tool name is declared twice")
+    goals = manifest.get("goals", {}).get("tool")
+    if goals and tools.get(goals, {}).get("kind") != "read":
+        errors.append(f"[goals] tool {goals} is not a read tool of the plugin")
+    errors.extend(check_schedules(manifest, tools))
     for tool_name, tool in tools.items():
         if not tool_name.startswith(name + "_"):
             errors.append(f"tool {tool_name}: does not start with {name}_")
@@ -97,15 +192,6 @@ def main():
                         errors.append(f"tool {tool_name}: input is not a JSON Schema: {e}")
     if f"{name}_waiting" not in tools:
         errors.append(f"no {name}_waiting tool: questions would never reach «Ждёт вас»")
-    evening = manifest.get("evening", {}).get("tool")
-    if evening and evening not in tools:
-        errors.append(f"[evening] tool {evening} is not a tool of the plugin")
-    for event in manifest.get("event", []):
-        if "payload" in event:
-            try:
-                resolve(event["payload"])
-            except (OSError, KeyError, json.JSONDecodeError) as e:
-                errors.append(f"event {event['name']}: payload: {e!r}")
 
     for view_file in sorted((PACKAGE / "views").glob("*.json")):
         view = json.loads(view_file.read_text(encoding="utf-8"))

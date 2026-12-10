@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 
 use crate::gig::{self, CLOSED, Choice, Gig, Kind, move_to};
 use crate::tools::{Ctx, Done, Fail, conflict, internal, invalid};
-use crate::wire::EventOut;
 
 /// The longest draft text, in characters (`schema/tools.json`).
 const MAX_DRAFT_CHARS: usize = 8000;
@@ -269,9 +268,10 @@ fn required<'a>(value: Option<&'a String>, field: &str, outcome: Outcome) -> Res
         .ok_or_else(|| invalid(format!("{} needs a {field}", outcome.as_str())))
 }
 
-/// Records what happened to a gig and closes its open question: `sent` from the outbox emits
-/// `side_hustle.gig_sent`, `failed` returns an outbox gig to the owner with the link question,
-/// `applied_by_owner` and `skipped` close any open gig.
+/// Records what happened to a gig and closes its open question: `sent` from the outbox keeps the
+/// channel's reference and the day, `failed` returns an outbox gig to the owner with the link
+/// question, `applied_by_owner` and `skipped` close any open gig. It emits no event: C12 1.0.0
+/// has no plugin events but `notify` and `data.<type>`.
 ///
 /// # Errors
 /// `invalid` without a required `ref` or `reason`, `not_found` for an unknown gig, `conflict`
@@ -313,7 +313,6 @@ pub fn mark(conn: &mut Connection, ctx: &Ctx<'_>, args: &MarkArgs) -> Result<Don
     }
     gig::close_questions(&tx, gig.id, outcome.as_str(), ctx.now)?;
     move_to(&tx, ctx, gig.id, &gig.state, to, &why)?;
-    let mut events = Vec::new();
     if outcome == Outcome::Sent {
         tx.execute(
             "UPDATE gig SET sent_ref = ?2, sent_day = ?3 WHERE id = ?1",
@@ -323,11 +322,6 @@ pub fn mark(conn: &mut Connection, ctx: &Ctx<'_>, args: &MarkArgs) -> Result<Don
                 ctx.day
             ],
         )?;
-        events.push(EventOut {
-            name: "side_hustle.gig_sent".to_owned(),
-            day: Some(ctx.day.to_owned()),
-            payload: json!({"gig_id": gig.id, "platform": gig.platform, "day": ctx.day}),
-        });
     }
     to.clone_into(&mut gig.state);
     gig.state_reason = why;
@@ -338,7 +332,7 @@ pub fn mark(conn: &mut Connection, ctx: &Ctx<'_>, args: &MarkArgs) -> Result<Don
         result["asked"] = gig::ask(&tx, ctx, &gig, Kind::ApplyByHand)?;
     }
     tx.commit()?;
-    Ok(Done { result, events })
+    Ok(Done::only(result))
 }
 
 /// The arguments of `side_hustle_outbox`: none.

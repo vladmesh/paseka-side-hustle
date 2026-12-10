@@ -178,8 +178,8 @@ skill, without a message to the owner.
 
 - the package layout;
 - the wire, with an example of each line;
-- the host conventions (`<name>_waiting`, the `[evening]` tool, `Stat` null, keys the dashboard
-  reads such as `items`, `text`, `detail`, `share`);
+- the host conventions (`<name>_waiting`, the evening schedule's `notify`, `Stat` null, keys
+  the dashboard reads such as `items`, `text`, `detail`, `share`);
 - rights;
 - the evals;
 - how to test without an install.

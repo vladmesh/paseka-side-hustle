@@ -5,7 +5,8 @@
 - Write English everywhere: code, comments, docs, commit messages and branch names. Russian goes
   only into the `_ru` texts of `package/plugin.toml`, the `ru` keys of views, the owner-facing
   texts the tools render (the «Ждёт вас» question and option texts in `src/gig.rs`, chosen by
-  `context.lang`, and the `ru` day stat titles in `src/feed.rs`), and Russian-input test fixtures.
+  `context.lang`, and the `ru` day stat titles and evening line in `src/feed.rs`), and Russian-input
+  test fixtures.
 - No secrets and no personal data: no names, emails, phone numbers, addresses or account ids of
   real people. Every fixture is fictional.
 - The program makes no network calls and no model calls, and reads nothing outside the package

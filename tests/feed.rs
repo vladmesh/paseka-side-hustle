@@ -156,6 +156,62 @@ fn unknown_stats() -> Vec<(String, Value, String)> {
         .collect()
 }
 
+/// The host's run of the `evening = true` schedule: `side_hustle_day` with face `host` and
+/// `{"day": <the logical day>}` (C12 `Schedule.evening`), in `lang`.
+fn evening_run(dir: &Path, lang: &str) -> Value {
+    let mut r = call(dir, DAY_TOOL, json!({"day": common::DAY}));
+    r["face"] = json!("host");
+    r["context"]["lang"] = json!(lang);
+    run(&r)
+}
+
+#[test]
+fn the_evening_run_gives_one_notify_and_no_other_call_does() {
+    let dir = ready("evening");
+    let before_any = evening_run(&dir, "en");
+    assert_eq!(before_any["ok"], json!(true), "{before_any}");
+    assert_eq!(
+        before_any.get("events"),
+        None,
+        "a day with no record gives no block"
+    );
+
+    ingest(
+        &dir,
+        json!([strong("himalayas", "h-1"), weak("himalayas", "h-2")]),
+        common::DAY,
+        NOW,
+    );
+    ok(draft(
+        &dir,
+        gig_id(&dir, "h-1"),
+        "confirm_each",
+        common::DAY,
+    ));
+
+    let by_agent = run(&call(&dir, DAY_TOOL, json!({"day": common::DAY})));
+    assert_eq!(by_agent.get("events"), None, "an agent's call wakes nobody");
+
+    let en = evening_run(&dir, "en");
+    assert_eq!(en["result"], by_agent["result"], "the same answer");
+    assert_eq!(
+        en["events"],
+        json!([{
+            "name": "notify",
+            "payload": {"text": "2 found, 1 skipped, 0 of 5 sent, 1 waiting for your tap."}
+        }])
+    );
+    let ru = evening_run(&dir, "ru");
+    assert_eq!(
+        ru["events"],
+        json!([{
+            "name": "notify",
+            "payload": {"text": "Найдено 2, пропущено 1, отправлено 0 из 5, ждут вашего нажатия 1."}
+        }])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_day_counts_its_own_changes_and_null_before_the_first_ingest() {
     let dir = ready("day");

@@ -147,7 +147,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{gig: {id, state, state_reason}, asked?: {id, question, options}} - `asked` is the link question a `failed` mark opens; `sent` also emits `side_hustle.gig_sent`."
+      "description": "{gig: {id, state, state_reason}, asked?: {id, question, options}} - `asked` is the link question a `failed` mark opens."
     }
   },
   "side_hustle_feed": {

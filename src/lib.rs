@@ -64,6 +64,7 @@ fn run(request: &Request) -> Result<Done, Fail> {
                 day: &request.context.day,
                 ru: request.context.lang == "ru",
                 by_owner: request.face == "client",
+                by_host: request.face == "host",
                 settings: &request.settings,
             };
             let args = request.args.clone().unwrap_or_default();

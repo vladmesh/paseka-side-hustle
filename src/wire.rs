@@ -1,8 +1,16 @@
 //! The part of the C12 wire this program reads and writes (contracts/c12-plugin.schema.json,
-//! `$defs/Request` and `$defs/Response`).
+//! C12 1.0.0, `$defs/Request`, `$defs/Response`, `$defs/EventOut` and `$defs/NotifyPayload`).
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+
+/// The one event name this program emits (C12 `EventName`): the short text of a run that, from
+/// the host's run of the `evening = true` schedule, is the plugin's block of the core's evening
+/// summary. The other names of C12 1.0.0 are `data.<type>`, which this plugin writes none of.
+pub const NOTIFY: &str = "notify";
+
+/// The most characters of a `notify` text (`NotifyPayload.text`).
+pub const NOTIFY_MAX: usize = 280;
 
 /// What a request asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -50,7 +58,8 @@ pub struct Request {
     /// The owner's settings, key to text.
     #[serde(default)]
     pub settings: Map<String, Value>,
-    /// Who made the call.
+    /// Who made the call: `agent`, `client`, `host` (a schedule, the evening block, migrate,
+    /// seed) or `plugin` (a call of another plugin).
     pub face: String,
 }
 
@@ -66,13 +75,24 @@ pub struct Refusal {
 /// An event a successful response carries.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EventOut {
-    /// `side_hustle.<verb>`.
+    /// [`NOTIFY`]: the host drops any other name but `data.<type>`.
     pub name: String,
     /// The logical day.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub day: Option<String>,
-    /// Ids and small numbers only.
+    /// A `NotifyPayload`: `text` and an optional `ref`; never the owner's words.
     pub payload: Value,
+}
+
+impl EventOut {
+    /// A `notify` of `text`, cut to [`NOTIFY_MAX`] characters.
+    pub fn notify(text: &str) -> Self {
+        Self {
+            name: NOTIFY.to_owned(),
+            day: None,
+            payload: json!({"text": text.chars().take(NOTIFY_MAX).collect::<String>()}),
+        }
+    }
 }
 
 /// The program's one response line.
