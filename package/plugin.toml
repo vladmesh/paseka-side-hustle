@@ -2,10 +2,10 @@
 # it is written in the strict TOML subset of Paseka (ADR-0119): `<key>_en` and `<key>_ru` are one
 # text per language. The plugin name uses an underscore, not a hyphen: the host asks every
 # plugin for its open questions with the tool `<name>_waiting`, and a tool name allows no hyphen.
-# Status: 0.0.1 (migrate, seed, all eight tools, the skill and the evals). See docs/spec.md.
+# Status: 0.0.2 (migrate, seed, all eight tools, the skill and the evals). See docs/spec.md.
 name = "side_hustle"
-version = "0.0.1"
-contract = "0.3.0"
+version = "0.0.2"
+contract = "1.0.0"
 class = "product"
 default_enabled = false
 title_en = "Side gigs"
@@ -24,14 +24,15 @@ archive = []
 garden = []
 hive = false
 
-[budget]
-model_calls_per_day = 0
-usd_cents_per_day = 0
-
-[evening]
+# The block of the core's one evening summary (C12 1.0.0, ADR-0177 section 1): at the core setting
+# `summary_time` the host calls `side_hustle_day` with face `host` for the day, and that run's one
+# `notify` gives the day's found, skipped, sent and waiting counts. The plugin sends no evening
+# message of its own.
+[[schedule]]
+id = "evening"
+evening = true
 tool = "side_hustle_day"
-text_en = "Side gigs today: found, sent, and waiting for your tap."
-text_ru = "Подработки за сегодня: найдено, отправлено и ждёт вашего нажатия."
+quiet_hours = true
 
 [[tool]]
 name = "side_hustle_ingest"
@@ -82,8 +83,8 @@ output = "schema/tools.json#/side_hustle_feed/output"
 name = "side_hustle_day"
 kind = "read"
 faces = ["agent", "client"]
-description_en = "A day's numbers: gigs found, skipped, sent, and waiting for the owner, as stats."
-description_ru = "Цифры дня: найдено, пропущено, отправлено, ждёт владельца."
+description_en = "A day's numbers: gigs found, skipped, sent, and waiting for the owner, as stats. The host's run of it for the evening summary also gives the day's line there."
+description_ru = "Цифры дня: найдено, пропущено, отправлено, ждёт владельца. Вызов хоста для вечерней сводки также даёт в ней строку дня."
 input = "schema/tools.json#/side_hustle_day/input"
 output = "schema/tools.json#/side_hustle_day/output"
 
@@ -140,13 +141,3 @@ default = "5"
 label_en = "At most this many replies sent by the assistant per day"
 label_ru = "Не больше стольких откликов ассистента в день"
 dated = false
-
-[[input]]
-kind = "text"
-description_en = "The owner's words about a gig: send it, skip it, he applied himself, change the draft."
-description_ru = "Слова владельца о заказе: отправить, пропустить, откликнулся сам, поправить черновик."
-
-[[event]]
-name = "side_hustle.gig_sent"
-payload = "schema/events.json#/gig_sent"
-description_en = "A gig's reply was sent: its id, platform and day."

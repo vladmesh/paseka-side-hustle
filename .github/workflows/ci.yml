@@ -51,6 +51,38 @@ jobs:
       - run: python ci/check_package.py
       - run: python -m unittest discover -s tools -p "test_*.py"
 
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target x86_64-unknown-linux-musl
+      - name: Check that the program is static and runs
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release/paseka-plugin-side-hustle
+          file "$bin"
+          if readelf -d "$bin" | grep -q NEEDED; then
+            echo "the program links a shared library" >&2
+            exit 1
+          fi
+          "$bin" --version
+      - run: ci/assemble_package.sh target/x86_64-unknown-linux-musl/release/paseka-plugin-side-hustle dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: side_hustle-package
+          path: |
+            dist/side_hustle-*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
   gitleaks:
     runs-on: ubuntu-latest
     steps:

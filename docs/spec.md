@@ -72,7 +72,8 @@ stops at `scored`, shown in the feed. Every change writes a `gig_event` row
    URL, `extra` (`company_slug`, `job_slug`) and latest draft. It lists none once the day's
    `sent` count reaches `daily_send_cap`; `cap_left` says how many remain.
 4. `side_hustle_mark` (agent and client, write) takes one of:
-   - `sent` (ref required), which emits `side_hustle.gig_sent`;
+   - `sent` (ref required), which keeps the channel's reference and the day (no event: C12
+     1.0.0 has no plugin events);
    - `failed` (reason required), which moves the gig to `waiting_owner` with a link question;
    - `applied_by_owner`;
    - `skipped` (reason required).
@@ -82,7 +83,10 @@ stops at `scored`, shown in the feed. Every change writes a `gig_event` row
    `<platform> · <title>` and `detail` is `<state> · score N · <url>`, so the dashboard `list`
    component shows them. It also returns the full fields for the agent.
 6. `side_hustle_day` (agent and client, read) returns found, skipped, sent and waiting for the
-   day, plus `stats` (C12 `Stat`, unknown is `null` and never 0). It is the `[evening]` block.
+   day, plus `stats` (C12 `Stat`, unknown is `null` and never 0). It is the tool of the
+   `[[schedule]]` with `evening = true`: the host's run of it (face `host`, `{"day": <day>}`)
+   emits one `notify` with the day's counts, the plugin's line in the core's evening summary,
+   and none on a day with nothing to count. An agent's or the owner's call emits no event.
 7. `side_hustle_platforms` (agent and client, write): above.
 8. `side_hustle_waiting` (agent and client, write) answers `{open: [{id, question, options,
    created_at}]}` per the host convention. Answering one:
@@ -138,7 +142,7 @@ Keywords are a table seeded from `seed/keywords.json`, because C12 has no free-t
   `question`, `options` and `created_at`.
 - Outbox: `daily_send_cap` holds across a day boundary (the request's `context.day`).
 - Mark:
-  - `sent` emits `side_hustle.gig_sent` with ids only, never words;
+  - `sent` keeps the reference and emits no event;
   - `failed` reopens with a link question;
   - a missing reason is `invalid`.
 - Feed and day: ordering and filters; `Stat` null when unknown.

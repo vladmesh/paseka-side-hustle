@@ -353,7 +353,7 @@ fn skip_and_applied_close_the_gig() {
 }
 
 #[test]
-fn mark_sent_needs_a_ref_and_the_outbox_and_emits_ids_only() {
+fn mark_sent_needs_a_ref_and_the_outbox_and_emits_no_event() {
     let dir = ready("mark-sent");
     let id = new_gig(&dir, "himalayas", "h-1");
     ok(draft(&dir, id, "confirm_each", DAY));
@@ -402,12 +402,9 @@ fn mark_sent_needs_a_ref_and_the_outbox_and_emits_ids_only() {
     let result = ok(out.clone());
     assert_eq!(result["gig"]["state"], json!("sent"));
     assert_eq!(
-        out["events"],
-        json!([{
-            "name": "side_hustle.gig_sent",
-            "day": "2026-12-06",
-            "payload": {"gig_id": id, "platform": "himalayas", "day": "2026-12-06"}
-        }])
+        out.get("events"),
+        None,
+        "C12 1.0.0 has no plugin event for a sent gig: the host would refuse an undeclared one"
     );
     let (sent_ref, sent_day): (String, String) = store::open(&dir)
         .expect("store opens")

@@ -191,3 +191,51 @@ pub fn day(conn: &Connection, ctx: &Ctx<'_>, args: &DayArgs) -> Result<Value, Fa
         "stats": stats,
     }))
 }
+
+/// The evening summary's line of a `side_hustle_day` answer `day`, in the request's language:
+/// each known count, `sent` against `daily_send_cap`; none when every count is unknown or 0, so
+/// a quiet day adds no block to the summary.
+pub fn evening_line(day: &Value, ctx: &Ctx<'_>) -> Option<String> {
+    let count = |key: &str| day[key].as_i64();
+    let (found, skipped, sent, waiting) = (
+        count("found"),
+        count("skipped"),
+        count("sent"),
+        count("waiting"),
+    );
+    if [found, skipped, sent, waiting]
+        .iter()
+        .all(|c| c.unwrap_or(0) == 0)
+    {
+        return None;
+    }
+    let cap = ctx.int("daily_send_cap").ok();
+    let sent = sent.map(|n| match (cap, ctx.ru) {
+        (Some(cap), true) => format!("отправлено {n} из {cap}"),
+        (Some(cap), false) => format!("{n} of {cap} sent"),
+        (None, true) => format!("отправлено {n}"),
+        (None, false) => format!("{n} sent"),
+    });
+    let parts: Vec<String> = if ctx.ru {
+        [
+            found.map(|n| format!("найдено {n}")),
+            skipped.map(|n| format!("пропущено {n}")),
+            sent,
+            waiting.map(|n| format!("ждут вашего нажатия {n}")),
+        ]
+    } else {
+        [
+            found.map(|n| format!("{n} found")),
+            skipped.map(|n| format!("{n} skipped")),
+            sent,
+            waiting.map(|n| format!("{n} waiting for your tap")),
+        ]
+    }
+    .into_iter()
+    .flatten()
+    .collect();
+    let line = parts.join(", ");
+    let mut chars = line.chars();
+    let first = chars.next()?.to_uppercase().collect::<String>();
+    Some(format!("{first}{}.", chars.as_str()))
+}

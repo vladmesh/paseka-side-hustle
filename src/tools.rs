@@ -96,6 +96,9 @@ pub struct Ctx<'a> {
     pub ru: bool,
     /// Whether the owner made the call (face `client`), not the assistant.
     pub by_owner: bool,
+    /// Whether the host made the call (face `host`): a call of `side_hustle_day` with it is the
+    /// run of the `evening = true` schedule.
+    pub by_host: bool,
     /// The owner's settings, key to text; the host sends every setting, defaults included.
     pub settings: &'a Map<String, Value>,
 }
@@ -177,7 +180,20 @@ pub fn call(
         "side_hustle_outbox" => flow::outbox(conn, ctx, &parse(args)?).map(Done::only),
         "side_hustle_mark" => flow::mark(conn, ctx, &parse(args)?),
         "side_hustle_feed" => feed::feed(conn, &parse(args)?).map(Done::only),
-        "side_hustle_day" => feed::day(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_day" => {
+            let result = feed::day(conn, ctx, &parse(args)?)?;
+            // Only the host's evening run gives a notify: from an agent's or the owner's call it
+            // would wake the agent each time.
+            let events = if ctx.by_host {
+                feed::evening_line(&result, ctx).map(|text| vec![EventOut::notify(&text)])
+            } else {
+                None
+            };
+            Ok(Done {
+                result,
+                events: events.unwrap_or_default(),
+            })
+        }
         "side_hustle_platforms" => platforms::platforms(conn, &parse(args)?).map(Done::only),
         "side_hustle_waiting" => flow::waiting(conn, ctx, &parse(args)?).map(Done::only),
         other => Err(internal(format!("{other} is in TOOLS without a handler"))),
