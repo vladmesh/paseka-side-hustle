@@ -81,7 +81,9 @@ stops at `scored`, shown in the feed. Every change writes a `gig_event` row
    It closes the gig's open question.
 5. `side_hustle_feed` (agent and client, read) lists items newest first. `text` is
    `<platform> · <title>` and `detail` is `<state> · score N · <url>`, so the dashboard `list`
-   component shows them. It also returns the full fields for the agent.
+   component shows them. It also returns the full fields for the agent. With `open: true`
+   (0.1.1, the dashboard's feed) it lists only the gigs still open for a decision: scored,
+   drafted, confirm_send, outbox and waiting_owner; skipped and closed ones stay out.
 6. `side_hustle_day` (agent and client, read) returns found, skipped, sent and waiting for the
    day, plus `stats` (C12 `Stat`, unknown is `null` and never 0). It is the tool of the
    `[[schedule]]` with `evening = true`: the host's run of it (face `host`, `{"day": <day>}`)

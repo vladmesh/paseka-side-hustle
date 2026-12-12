@@ -34,6 +34,10 @@ pub struct FeedArgs {
     platform: Option<String>,
     #[serde(default)]
     limit: Option<i64>,
+    /// Only the gigs still open for a decision: scored, drafted, waiting for a send answer, in
+    /// the outbox or waiting for the owner (the dashboard's feed; skipped ones stay out of it).
+    #[serde(default)]
+    open: bool,
 }
 
 /// The gigs newest first (by `found_at`, then id), of one state or platform when asked, at most
@@ -68,10 +72,12 @@ pub fn feed(conn: &Connection, args: &FeedArgs) -> Result<Value, Fail> {
                 (SELECT text FROM draft d WHERE d.gig_id = g.id ORDER BY d.version DESC LIMIT 1)
            FROM gig g JOIN platform p ON p.key = g.platform
           WHERE (?1 IS NULL OR g.state = ?1) AND (?2 IS NULL OR g.platform = ?2)
+            AND (?4 = 0 OR g.state IN ('scored', 'drafted', 'confirm_send', 'outbox',
+                                       'waiting_owner'))
           ORDER BY g.found_at DESC, g.id DESC
           LIMIT ?3",
     )?;
-    let rows = stmt.query_map(params![args.state, args.platform, limit], |r| {
+    let rows = stmt.query_map(params![args.state, args.platform, limit, args.open], |r| {
         let id: i64 = r.get(0)?;
         let platform_title: String = r.get(4)?;
         let title: String = r.get(5)?;

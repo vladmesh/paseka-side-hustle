@@ -10,7 +10,7 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.1.0.** The package speaks C12 1.0.0, the contract Paseka requires from v0.1.0. Twelve
+Status: **0.1.1.** The package speaks C12 1.0.0, the contract Paseka requires from v0.1.0. Twelve
 tools: the feed (ingest, draft, outbox, mark, feed, day, waiting), the platform rules, the
 owner's **platform cards** (status, profile, checks, blockers with due dates, rating, link;
 urgent first, refusals in an archive), the program's **own fetch** every hour (the Himalayas
@@ -70,7 +70,7 @@ On the Paseka host (x86_64 Linux):
 ```sh
 gh run download <run-id> --repo vladmesh/paseka-side-hustle --name side_hustle-package
 sha256sum -c SHA256SUMS
-paseka plugin install side_hustle-0.1.0.tar.gz
+paseka plugin install side_hustle-0.1.1.tar.gz
 paseka plugin enable side_hustle
 ```
 

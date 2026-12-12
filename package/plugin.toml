@@ -5,7 +5,7 @@
 # Status: 0.1.0 (the platform cards, its own fetch from Himalayas and job-alert mail, banned
 # words for drafts, the stored EUR->USD rate; twelve tools). See docs/spec.md.
 name = "side_hustle"
-version = "0.1.0"
+version = "0.1.1"
 contract = "1.0.0"
 class = "product"
 default_enabled = false
@@ -87,8 +87,8 @@ output = "schema/tools.json#/side_hustle_mark/output"
 name = "side_hustle_feed"
 kind = "read"
 faces = ["agent", "client"]
-description_en = "The one feed: gigs newest first with platform, title, score, state, link and the latest draft, optionally of one state or platform."
-description_ru = "Лента: заказы от новых к старым с площадкой, заголовком, оценкой, состоянием, ссылкой и последним черновиком; можно по состоянию или площадке."
+description_en = "The one feed: gigs newest first with platform, title, score, state, link and the latest draft, optionally of one state or platform, or only the ones still open for a decision."
+description_ru = "Лента: заказы от новых к старым с площадкой, заголовком, оценкой, состоянием, ссылкой и последним черновиком; можно по состоянию, площадке или только ждущие решения."
 input = "schema/tools.json#/side_hustle_feed/input"
 output = "schema/tools.json#/side_hustle_feed/output"
 

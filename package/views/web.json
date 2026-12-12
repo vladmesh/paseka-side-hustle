@@ -38,11 +38,12 @@
       "type": "list",
       "id": "feed",
       "title": {
-        "en": "Feed",
-        "ru": "Лента"
+        "en": "Feed: waiting for a decision",
+        "ru": "Лента: ждут решения"
       },
       "tool": "side_hustle_feed",
       "args": {
+        "open": true,
         "limit": 50
       }
     },
