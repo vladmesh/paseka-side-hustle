@@ -43,3 +43,32 @@ one source mapping each. Freelancer.com's public API is not used as an input her
 forbids automated access to the API without written permission. The existing job-pipeline digest
 reads it (`kind: freelancer_api` in `config/freelance.json`); that is the digest's question, not
 this plugin's.
+
+## 0.1.0: every platform of the owner (migration 0002)
+
+The fetch reads the Himalayas feed `/jobs/api` itself (Terms 30A: the public API in line with its
+documentation, by cursor, once an hour) and Freelancer.com's alert mails from the owner's inbox
+(read only; §33 rules out the site and its API, not the owner's own mail). Every other platform
+is in the table for its card and its rule; none is read automatically.
+
+| key | mode (max) | why |
+|---|---|---|
+| himalayas | `draft_and_link` on the live store until the owner connects the Himalayas MCP, then `auto_send` (`auto_send`) | 30A, 113(a) above |
+| freelancer_com | `draft_and_link` (`draft_and_link`) | §33 above |
+| upwork | `draft_and_link` (`draft_and_link`) | AUP §3.5: no robot, spider, scraper without written permission |
+| peopleperhour | `draft_and_link` (`draft_and_link`) | acceptable use: no auto-responder, crawling or scraping |
+| truelancer | `draft_and_link` (`draft_and_link`) | 10.A: no robots interfering with the Website |
+| contra | `notify_only` (`notify_only`) | general prohibitions: no engine, tool or agent to access or search |
+| mercor | `notify_only` (`notify_only`) | 2.2(b): no automated means beyond a human's browser; offers after the assessment |
+| micro1 | `notify_only` (`notify_only`) | 5: no automated scripts, crawling or scraping |
+| proxify | `notify_only` (`notify_only`) | no public terms; vetted placement, no job feed |
+| lemon_io | `notify_only` (`notify_only`) | 20(K): no automated access "including use of AI agents, LLM-based tools" |
+| yunojuno | `notify_only` (`notify_only`) | (e): no automated tool, robot or scraper |
+| fiverr | `notify_only` (`notify_only`) | 8.8 (v), (viii): no bots or crawlers; buyers come to the gig |
+| alignerr | `notify_only` (`notify_only`) | no auto-responder, no processes while logged out, no crawling |
+| kaggle | `notify_only` (`notify_only`) | 4.3: no crawling or scraping; not a gig platform |
+| outlier | `notify_only` (`notify_only`) | community guidelines: tasks by yourself, without bots or scripts |
+| mentorcruise | `notify_only` (`notify_only`) | terms not readable (Cloudflare); no job feed |
+
+`draft_and_link` means the assistant writes the draft and the owner applies by hand: nothing
+touches the site. Sending is `confirm_each`: every send the assistant may make is asked first.

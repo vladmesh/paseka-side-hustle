@@ -61,6 +61,13 @@ pub struct Request {
     /// Who made the call: `agent`, `client`, `host` (a schedule, the evening block, migrate,
     /// seed) or `plugin` (a call of another plugin).
     pub face: String,
+    /// The values of the manifest's `rights.secrets` the owner's stash holds, name to value;
+    /// absent in a relayed call. Never written into an answer, an event or the store.
+    #[serde(default)]
+    pub secrets: Map<String, Value>,
+    /// The socket of this run's network broker, present when `rights.network` lists hosts.
+    #[serde(default)]
+    pub broker: Option<String>,
 }
 
 /// A refusal: its C12 code and one line.

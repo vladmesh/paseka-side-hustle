@@ -5,10 +5,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::wire::EventOut;
-use crate::{feed, flow, ingest, platforms, store};
+use crate::{feed, fetch, flow, ingest, platforms, profiles, rate, store, words};
 
 /// The tools of `package/plugin.toml`.
-pub const TOOLS: [&str; 8] = [
+pub const TOOLS: [&str; 12] = [
     "side_hustle_ingest",
     "side_hustle_draft",
     "side_hustle_outbox",
@@ -17,6 +17,10 @@ pub const TOOLS: [&str; 8] = [
     "side_hustle_day",
     "side_hustle_platforms",
     "side_hustle_waiting",
+    "side_hustle_profiles",
+    "side_hustle_fetch",
+    "side_hustle_words",
+    "side_hustle_rate",
 ];
 
 /// A refusal: its C12 `RefusalCode` and one line for the reader.
@@ -101,6 +105,10 @@ pub struct Ctx<'a> {
     pub by_host: bool,
     /// The owner's settings, key to text; the host sends every setting, defaults included.
     pub settings: &'a Map<String, Value>,
+    /// The secrets of `rights.secrets` the stash holds, name to value; only the fetch reads them.
+    pub secrets: &'a Map<String, Value>,
+    /// The run's broker socket, when the host gave one.
+    pub broker: Option<&'a str>,
 }
 
 impl Ctx<'_> {
@@ -196,6 +204,10 @@ pub fn call(
         }
         "side_hustle_platforms" => platforms::platforms(conn, &parse(args)?).map(Done::only),
         "side_hustle_waiting" => flow::waiting(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_profiles" => profiles::profiles(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_fetch" => fetch::fetch(conn, ctx, &parse(args)?, &mut fetch::broker),
+        "side_hustle_words" => words::words(conn, &parse(args)?).map(Done::only),
+        "side_hustle_rate" => rate::rate(conn, ctx, &parse(args)?).map(Done::only),
         other => Err(internal(format!("{other} is in TOOLS without a handler"))),
     }
 }

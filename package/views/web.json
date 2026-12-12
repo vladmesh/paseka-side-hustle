@@ -26,6 +26,16 @@
     },
     {
       "type": "list",
+      "id": "cards",
+      "title": {
+        "en": "Platforms: urgent first",
+        "ru": "Площадки: срочное наверху"
+      },
+      "tool": "side_hustle_profiles",
+      "args": {}
+    },
+    {
+      "type": "list",
       "id": "feed",
       "title": {
         "en": "Feed",
@@ -47,6 +57,18 @@
       "args": {
         "state": "sent",
         "limit": 20
+      }
+    },
+    {
+      "type": "list",
+      "id": "archive",
+      "title": {
+        "en": "Platforms archive",
+        "ru": "Архив площадок"
+      },
+      "tool": "side_hustle_profiles",
+      "args": {
+        "archived": true
       }
     },
     {

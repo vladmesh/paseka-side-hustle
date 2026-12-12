@@ -2,9 +2,10 @@
 # it is written in the strict TOML subset of Paseka (ADR-0119): `<key>_en` and `<key>_ru` are one
 # text per language. The plugin name uses an underscore, not a hyphen: the host asks every
 # plugin for its open questions with the tool `<name>_waiting`, and a tool name allows no hyphen.
-# Status: 0.0.2 (migrate, seed, all eight tools, the skill and the evals). See docs/spec.md.
+# Status: 0.1.0 (the platform cards, its own fetch from Himalayas and job-alert mail, banned
+# words for drafts, the stored EUR->USD rate; twelve tools). See docs/spec.md.
 name = "side_hustle"
-version = "0.0.2"
+version = "0.1.0"
 contract = "1.0.0"
 class = "product"
 default_enabled = false
@@ -15,14 +16,26 @@ summary_ru = "Одна лента подработок с нескольких �
 program = "paseka-plugin-side-hustle"
 evals = "evals"
 
-# The program has no network and reads no files outside its package and store: the assistant
-# fetches gigs, writes drafts and sends replies with its own tools, and the program keeps the
-# state, the scores, the platform rules and the questions.
+# The program fetches gigs itself through the host's broker: the public Himalayas feed (Terms
+# 30A: public API and a personal agent allowed) and the owner's job-alert mail through the
+# built-in Google connector, read only (the token refresh and the Gmail API). It reads no file
+# outside its package and store; the assistant writes drafts and sends replies with its own
+# tools, and the program keeps the state, the scores, the platform rules, the cards and the
+# questions.
 [rights]
-network = []
+network = ["himalayas.app:443", "oauth2.googleapis.com:443", "gmail.googleapis.com:443"]
 archive = []
 garden = []
 hive = false
+secrets = ["GOOGLE_OAUTH_CLIENT", "GOOGLE_OAUTH_TOKEN"]
+
+# The host's job: new gigs from Himalayas and the job-alert mail once an hour while the plugin
+# is on; a run that finds gigs needing a draft wakes the assistant with one notify.
+[[schedule]]
+id = "fetch"
+every = "1h"
+tool = "side_hustle_fetch"
+quiet_hours = false
 
 # The block of the core's one evening summary (C12 1.0.0, ADR-0177 section 1): at the core setting
 # `summary_time` the host calls `side_hustle_day` with face `host` for the day, and that run's one
@@ -47,8 +60,8 @@ output = "schema/tools.json#/side_hustle_ingest/output"
 name = "side_hustle_draft"
 kind = "write"
 faces = ["agent", "client"]
-description_en = "Store the draft reply of a gig (a new version keeps the previous one) and move the gig on by its platform's mode: auto_send asks the owner one question «Send?» in «Ждёт вас» while sending is confirm_each, or puts the gig in the outbox when it is immediate; draft_and_link asks the owner to apply by hand with the link; notify_only keeps no draft. Answers the gig, its state and the question asked."
-description_ru = "Сохранить черновик отклика (новая версия хранит прежнюю) и продвинуть заказ по режиму площадки: auto_send — вопрос «Отправить?» в «Ждёт вас» (пока отправка с подтверждением) или сразу в исходящие; draft_and_link — просьба откликнуться самому по ссылке; notify_only — без черновика."
+description_en = "Store the draft reply of a gig (a new version keeps the previous one) and move the gig on by its platform's mode: auto_send asks the owner one question «Send?» in «Ждёт вас» while sending is confirm_each, or puts the gig in the outbox when it is immediate; draft_and_link asks the owner to apply by hand with the link; notify_only keeps no draft. A gig already closed (skipped, applied) takes a new version without moving; a sent one takes none. A text holding a banned word (side_hustle_words) is refused: write the draft only from the owner's approved pitch. Answers the gig, its state and the question asked."
+description_ru = "Сохранить черновик отклика (новая версия хранит прежнюю) и продвинуть заказ по режиму площадки: auto_send — вопрос «Отправить?» в «Ждёт вас» (пока отправка с подтверждением) или сразу в исходящие; draft_and_link — просьба откликнуться самому по ссылке; notify_only — без черновика. Черновик с запрещённым словом отклоняется: писать только из одобренного текста владельца."
 input = "schema/tools.json#/side_hustle_draft/input"
 output = "schema/tools.json#/side_hustle_draft/output"
 
@@ -105,6 +118,42 @@ description_en = "Open questions to the owner about gigs («Ждёт вас»): 
 description_ru = "Открытые вопросы владельцу о заказах («Ждёт вас»): список или ответ. «Отправить» кладёт заказ в исходящие; «Откликнулся» или «Пропустить» закрывает заказ. Засчитывается первый ответ."
 input = "schema/tools.json#/side_hustle_waiting/input"
 output = "schema/tools.json#/side_hustle_waiting/output"
+
+[[tool]]
+name = "side_hustle_profiles"
+kind = "write"
+faces = ["agent", "client"]
+description_en = "The owner's platform cards: one per platform with its status, what the profile holds and which checks passed (confirmed lines only, the rest under «to check»), the blockers with their due dates, the rating and the link; urgent first (a confirmed due date within 14 days, a blocked account the owner can clear). archived: true lists the archive (refusals, closed accounts). put writes cards from the owner's records (confirmed by a mail or the live page; never a guess); remove drops one."
+description_ru = "Карточки площадок владельца: статус, что заполнено в профиле и какие проверки пройдены (только подтверждённое, остальное в «проверить»), блокеры со сроками, рейтинг и ссылка; срочное наверху. archived: true — архив (отказы, закрытые). put записывает карточки из записей владельца (подтверждённых письмом или живой страницей), remove удаляет."
+input = "schema/tools.json#/side_hustle_profiles/input"
+output = "schema/tools.json#/side_hustle_profiles/output"
+
+[[tool]]
+name = "side_hustle_fetch"
+kind = "write"
+faces = ["agent"]
+description_en = "Fetch new gigs now: the Himalayas feed (contract and part-time jobs since the last run, by cursor) and the job-alert mails of the platforms that have a mail parser (Freelancer.com), each gig with its original text, then score them as ingest does. The host runs it every hour; call it only when the owner asks. Answers the counts, the gigs that need a draft and the troubles of a source that failed."
+description_ru = "Забрать новые заказы сейчас: лента Himalayas (контракт и частичная занятость с прошлого запуска, по курсору) и письма-подборки площадок с разбором (Freelancer.com), у каждого заказа оригинальный текст; затем оценка, как в ingest. Хост делает это каждый час."
+input = "schema/tools.json#/side_hustle_fetch/input"
+output = "schema/tools.json#/side_hustle_fetch/output"
+
+[[tool]]
+name = "side_hustle_words"
+kind = "write"
+faces = ["agent", "client"]
+description_en = "The owner's word lists: keywords with weights (a hit adds its weight to a gig's score), banned words (a draft holding one is refused) and places (a Himalayas job restricted to other places is not kept). Change them only when the owner asks."
+description_ru = "Списки слов владельца: ключевые слова с весами (оценка заказа), запрещённые слова (черновик с ними отклоняется) и места (вакансия Himalayas только для других мест не берётся). Менять только по просьбе владельца."
+input = "schema/tools.json#/side_hustle_words/input"
+output = "schema/tools.json#/side_hustle_words/output"
+
+[[tool]]
+name = "side_hustle_rate"
+kind = "write"
+faces = ["agent"]
+description_en = "The EUR->USD rate the feed converts EUR budgets by: store the ECB reference rate of a day (USD per 1 EUR) as the owner's finances keep it (finances_rate, currency USD, source ECB), or read the latest stored. Never invent a rate."
+description_ru = "Курс EUR→USD для бюджетов в евро: сохранить курс ЕЦБ на день (USD за 1 EUR) из финансов владельца (finances_rate, USD, ECB) или прочитать последний. Курс не выдумывать."
+input = "schema/tools.json#/side_hustle_rate/input"
+output = "schema/tools.json#/side_hustle_rate/output"
 
 [[setting]]
 key = "rate_usd_h"

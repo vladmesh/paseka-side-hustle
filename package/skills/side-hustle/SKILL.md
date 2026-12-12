@@ -1,15 +1,16 @@
 ---
 name: side-hustle
-description: Run the owner's side-gig feed with the side_hustle plugin's tools; the program keeps states, scores and rules, you fetch, draft and send.
+description: Run the owner's side-gig feed and platform cards with the side_hustle plugin's tools; the program fetches gigs and keeps states, scores, rules and cards, you draft and send.
 ---
 
 # Side gigs
 
-The side_hustle plugin keeps one feed of side gigs. Its program owns the states, the scores, the
-platform rules, the daily cap and the questions to the owner. It makes no network call: you fetch
-the gigs, write the drafts and send the replies with your own tools, and report each step back
-through the plugin's tools. Tell the owner what a tool answered; never compute a score or a state
-yourself.
+The side_hustle plugin keeps one feed of side gigs and one card per platform the owner has an
+account on. Its program owns the states, the scores, the platform rules, the daily cap, the
+cards and the questions to the owner, and it fetches gigs itself every hour (the Himalayas feed
+and the job-alert mail, each gig with its original text). You write the drafts and send the
+replies with your own tools, and report each step back through the plugin's tools. Tell the
+owner what a tool answered; never compute a score, a rank or a state yourself.
 
 ## Tools
 
@@ -28,13 +29,34 @@ yourself.
   numbers, for the owner's questions.
 - `side_hustle_platforms {set?: {key, mode?, enabled?}}`: the platform table. Change it only when
   the owner asks; a mode above `max_mode` is refused, and you never try to get around that.
+- `side_hustle_fetch {sources?, max_pages?}`: fetch now (the host does it every hour). Answers
+  the counts, `need_draft` and `troubles` (a source that failed, in the owner's words).
+- `side_hustle_profiles {archived?, put?, remove?}`: the platform cards, urgent first; the
+  archive with `archived: true`.
+- `side_hustle_words {keywords?, ban?, unban?, places?, unplace?}`: keywords with weights,
+  banned words of a draft, places a Himalayas job may be restricted to.
+- `side_hustle_rate {set?: {eur_usd, day, source}}`: the EUR->USD rate EUR budgets convert by.
 - `plugin_settings` (the host's tool, `plugin = "side_hustle"`): `rate_usd_h`, `send_policy`,
-  `min_score` and `daily_send_cap`. Change one only when the owner asks.
+  `min_score` and `daily_send_cap`. Change one only when the owner asks. The owner's rule
+  (2026-12-12): `send_policy = confirm_each` and `min_score = 4`; every send is asked first.
 
-## 1. Ingest after each digest run
+## 1. New gigs come by themselves
 
-After each run of the job-pipeline digest, turn the new lines of its `items.jsonl` into ingest
-calls with the adapter of this plugin's repository:
+The host runs `side_hustle_fetch` every hour. When it finds gigs that need a draft, the plugin
+wakes you with one notify («N new gigs need a draft reply»): read `side_hustle_feed {state:
+"scored"}` and draft each one that is at or above `min_score` (step 2). Tell the owner about a
+`troubles` entry only when it repeats (a source down for hours), with its message as given.
+
+Once a day, after the ECB publishes (about 16:00 CET), keep the EUR->USD rate current: read the
+owner's finances (`finances_rate {}` lists the stored rates; when today's USD rate is missing,
+fetch the ECB euro reference rate and store it there as the finances skill says), then call
+`side_hustle_rate {set: {eur_usd: <USD per 1 EUR>, day, source: "ECB"}}`. Never invent a rate;
+without one an EUR budget stays unknown.
+
+### Items from elsewhere (rare)
+
+A digest of the job-pipeline, if the owner runs one, still goes in through ingest, with the
+adapter of this plugin's repository:
 
 ```sh
 python3 tools/digest_to_ingest.py <items.jsonl> --cursor <cursor>
@@ -52,9 +74,11 @@ python3 tools/digest_to_ingest.py <items.jsonl> --cursor <cursor>
 
 For each entry `{gig_id, platform, title, url, score, score_reasons, mode}`:
 
-- Start from the owner's cover-letter template. If you cannot find it, ask the owner for it
-  instead of writing one.
-- Add one opener specific to this gig, from its title and text.
+- Write it only from the owner's approved pitch (the file `owner-pitch.md` of the owner's
+  worklists, or the text the owner approved in the chat). If you cannot find it, ask the owner
+  for it instead of writing one. Never put in what the pitch forbids (for example authorship
+  of an open-source project, merged-PR counts, a former employer the owner removed).
+- Add one opener specific to this gig, from its original text.
 - Quote the owner's rate: `rate_usd_h` from `plugin_settings`, $50/h when the owner set none.
 - Never invent experience, a skill, a fact or a link.
 - Store it with `side_hustle_draft {gig_id, text}`. The answer says where the gig went:
@@ -63,6 +87,20 @@ For each entry `{gig_id, platform, title, url, score, score_reasons, mode}`:
   - `waiting_owner`: a `draft_and_link` platform; the question «Apply by hand: <title> <url>»
     is open, and the owner applies with your draft.
 - When the owner rewrites a draft, store their text with `author: "owner"`.
+- An `invalid` answer naming banned words means the text breaks the owner's rule: write it
+  again from the pitch without them. Never ask to unban a word to get a draft through.
+- A draft stored before a rule changed may be rewritten: a skipped or applied gig takes a new
+  version without moving.
+
+## 2a. The platform cards
+
+`side_hustle_profiles` is the owner's view of each platform: status, what the profile holds,
+which checks passed, the blockers with due dates, the rating and the link, urgent first. When
+the owner asks «what about the platforms», read it and tell the urgent ones first, with their
+due dates. Update a card (`put`, the whole card) only from what a mail or the live page shows;
+a claim you could not confirm goes in with `confirmed: false`, which shows it under «to check»
+and never as a deadline. A refusal or a closed account is `status: "archived"` with
+`archived_why` (and `archived_until` when the platform names a date).
 
 ## 3. Answer «Ждёт вас» with an offered option
 

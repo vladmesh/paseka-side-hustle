@@ -102,7 +102,11 @@ fn the_feed_lists_newest_first_with_filters_a_limit_and_the_latest_draft() {
         ["h-3", "h-2"]
     );
     assert_eq!(
-        refusal(&run(&call(&dir, FEED, json!({"platform": "upwork"})))),
+        refusal(&run(&call(
+            &dir,
+            FEED,
+            json!({"platform": "no_such_platform"})
+        ))),
         "not_found"
     );
     for args in [
@@ -336,7 +340,11 @@ fn platforms_list_every_platform_with_its_rules_and_list_text() {
         .iter()
         .map(|p| p["key"].as_str().expect("key"))
         .collect();
-    assert_eq!(keys, ["freelancer_com", "himalayas"]);
+    assert_eq!(keys.len(), 16, "{keys:?}");
+    assert!(keys.contains(&"freelancer_com") && keys.contains(&"himalayas"));
+    let mut sorted = keys.clone();
+    sorted.sort_unstable();
+    assert_eq!(keys, sorted, "by key");
     let himalayas = platform(&table, "himalayas");
     assert_eq!(himalayas["text"], json!("Himalayas"));
     assert_eq!(
@@ -385,7 +393,7 @@ fn a_mode_above_max_mode_is_refused_and_an_unknown_key_is_not_found() {
         refusal(&run(&call(
             &dir,
             PLATFORMS,
-            json!({"set": {"key": "upwork", "enabled": false}})
+            json!({"set": {"key": "no_such_platform", "enabled": false}})
         ))),
         "not_found"
     );

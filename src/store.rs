@@ -108,6 +108,8 @@ struct SeedPlatform {
     sources: Vec<String>,
     tos_url: String,
     tos_clause: String,
+    #[serde(default)]
+    mail_from: String,
 }
 
 const MODES: [&str; 3] = ["notify_only", "draft_and_link", "auto_send"];
@@ -157,8 +159,8 @@ pub fn seed(conn: &mut Connection, package: &Path, _now: i64) -> Result<(usize, 
         added_platforms += tx
             .execute(
                 "INSERT INTO platform (key, title, mode, max_mode, channel, sources, tos_url,
-                     tos_clause, enabled, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'seed')
+                     tos_clause, enabled, origin, mail_from)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'seed', ?9)
                  ON CONFLICT(key) DO NOTHING",
                 params![
                     p.key,
@@ -168,7 +170,8 @@ pub fn seed(conn: &mut Connection, package: &Path, _now: i64) -> Result<(usize, 
                     p.channel,
                     sources,
                     p.tos_url,
-                    p.tos_clause
+                    p.tos_clause,
+                    p.mail_from
                 ],
             )
             .map_err(|e| sql(&e))?;
