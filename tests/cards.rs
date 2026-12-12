@@ -243,3 +243,135 @@ fn a_malformed_card_is_invalid_and_nothing_is_written() {
     assert_eq!(DAY, "2026-12-05");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_card_carries_the_dashboards_card_keys_and_the_archive_comes_last_with_archive() {
+    let dir = ready("cards-grid");
+    let mut due = card(
+        "fict_due",
+        "Fict Due",
+        "active",
+        json!([
+            {"what": "identity check", "short": "no ID", "due": "2026-12-14", "owner": true,
+             "url": "https://platform.example/id"},
+            {"what": "old text in the profile about the author", "owner": true},
+            {"what": "waiting list"},
+            {"what": "tax form", "action": "open the tax page", "confirmed": false}
+        ]),
+    );
+    due["checklist"] = json!([
+        {"label": "bio", "kind": "profile", "done": true},
+        {"label": "photo", "kind": "profile", "done": false},
+        {"label": "gig live", "kind": "profile", "done": true, "confirmed": false}
+    ]);
+    due["rating"] = json!("4.9, 12 reviews");
+    let many: Vec<Value> = (1..=6)
+        .map(|n| json!({"what": format!("step {n}"), "owner": true}))
+        .collect();
+    let mut gone = card("fict_gone", "Fict Gone", "archived", json!([]));
+    gone["archived_why"] = json!("refused after the interview");
+    gone["archived_until"] = json!("2027-06-04");
+    put(
+        &dir,
+        json!([
+            due,
+            card("fict_many", "Fict Many", "blocked", Value::Array(many)),
+            card("fict_calm", "Fict Calm", "in_progress", json!([])),
+            gone
+        ]),
+    );
+    let answer = ok(run(&call(&dir, PROFILES, json!({"with_archive": true}))));
+    assert_eq!(
+        keys(&answer),
+        ["fict_due", "fict_many", "fict_calm", "fict_gone"],
+        "the live cards ranked, then the archive"
+    );
+    assert_eq!(answer["urgent"], json!(2), "only the live cards count");
+
+    let first = item(&answer, "fict_due");
+    assert_eq!(first["chip"], json!({"text": "active", "tone": "good"}));
+    assert_eq!(first["progress"], json!({"value": 1, "max": 3}));
+    assert_eq!(
+        first["badges"],
+        json!([
+            {"text": "no ID", "tone": "bad"},
+            {"text": "old text in the profile a…", "tone": "bad"},
+            {"text": "waiting list", "tone": "warn"}
+        ]),
+        "one badge per confirmed blocker, its short words or its what cut"
+    );
+    assert_eq!(first["due"], json!({"text": "14.12 · 9 d", "tone": "bad"}));
+    assert_eq!(
+        first["steps"],
+        json!([
+            {"text": "identity check (by 14.12)", "tone": "bad", "url": "https://platform.example/id"},
+            {"text": "old text in the profile about the author", "tone": "bad"},
+            {"text": "waiting list", "tone": "warn"},
+            {"text": "to check: open the tax page", "tone": "neutral"}
+        ]),
+        "the owner's steps first, the unconfirmed last"
+    );
+    assert_eq!(
+        first["checks"],
+        json!([
+            {"text": "bio", "done": true},
+            {"text": "photo", "done": false},
+            {"text": "gig live", "done": null}
+        ])
+    );
+    assert_eq!(
+        first["facts"],
+        json!([
+            {"label": "rating", "value": "4.9, 12 reviews"},
+            {"label": "checked", "value": "04.12"}
+        ])
+    );
+    assert!(
+        first["text"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("⚠ Fict Due")),
+        "the list keys stay"
+    );
+
+    let blocked = item(&answer, "fict_many");
+    assert_eq!(blocked["chip"], json!({"text": "blocked", "tone": "bad"}));
+    let badges = blocked["badges"].as_array().expect("badges[]");
+    assert_eq!(badges.len(), 5, "four badges and the count of the rest");
+    assert_eq!(badges[4], json!({"text": "+2", "tone": "neutral"}));
+    assert!(
+        blocked.get("progress").is_none(),
+        "no checklist, no progress"
+    );
+    assert!(blocked.get("due").is_none(), "no due date, no due label");
+    assert_eq!(
+        item(&answer, "fict_calm")["chip"],
+        json!({"text": "in progress", "tone": "warn"})
+    );
+
+    let archived = item(&answer, "fict_gone");
+    assert_eq!(archived["archived"], json!(true));
+    assert_eq!(
+        archived["chip"],
+        json!({"text": "archived", "tone": "neutral"})
+    );
+    assert_eq!(
+        archived["due"],
+        json!({"text": "again from 04.06.2027", "tone": "neutral"})
+    );
+    assert_eq!(
+        archived["facts"],
+        json!([{"label": "why", "value": "refused after the interview"}])
+    );
+
+    let long = card(
+        "fict_long",
+        "Fict Long",
+        "active",
+        json!([{"what": "x", "short": "a badge far longer than thirty-two characters"}]),
+    );
+    assert_eq!(
+        refusal(&run(&call(&dir, PROFILES, json!({"put": [long]})))),
+        "invalid"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

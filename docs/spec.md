@@ -169,6 +169,27 @@ Keywords are a table seeded from `seed/keywords.json`, because C12 has no free-t
 
 The repository holds no secrets and no personal data: fixtures are fictional.
 
+## 0.2.0: the platforms as cards in a sub-tab
+
+Owner request 2026-12-12 (msg 19290): the cards as text lines above the feed were still
+unreadable; they asked for visual platform cards in a sub-tab of their own, with what is
+missing visible at once. Needs C12 1.1.0 (pasekahq/paseka#772: `View.tabs`, `Component.tab`, the
+component `cards`).
+
+- The tab has two sub-tabs, «Лента» (the open feed and the sent gigs) and «Площадки» (the cards
+  grid and the platforms' rules); the day's stats and «Ждёт вас» stay above both.
+- `side_hustle_profiles` gains `with_archive` (the live cards, then the archive, each archived
+  item `archived: true`), which the grid uses, and every item gains the C12 `CardItem` keys:
+  `chip` (active good, in progress warn, blocked bad, archived neutral), `progress` (checklist
+  lines confirmed done of all lines), `badges` (one per confirmed blocker, at most 4 plus a
+  `+N`; red when only the owner can clear it, amber otherwise; the words are the blocker's new
+  optional `short`, at most 32 characters, else its `what` cut to 26), `due` (the nearest
+  confirmed due date `DD.MM · N дн.`, red within 14 days, amber within 30), `steps` (the owner's
+  confirmed blockers, then the others, then the unconfirmed as «проверить: …»; each its `action`
+  or `what`, its due day, its `https://` link), `checks` (each checklist line, not known when
+  unconfirmed) and `facts` (rating, reply mode, note, checked day; for an archived card why and
+  note, and `due` «снова с DD.MM.YYYY»). The list keys (`text`, `detail`) stay for the agent.
+
 ## 0.1.0: platform cards, own fetch, banned words, the stored rate
 
 Owner request 2026-12-12 (convenient platform cards on the dashboard), with the plan of the

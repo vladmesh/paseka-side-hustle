@@ -10,7 +10,8 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.1.1.** The package speaks C12 1.0.0, the contract Paseka requires from v0.1.0. Twelve
+Status: **0.2.0.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
+Paseka whose host speaks 1.1.0. Twelve
 tools: the feed (ingest, draft, outbox, mark, feed, day, waiting), the platform rules, the
 owner's **platform cards** (status, profile, checks, blockers with due dates, rating, link;
 urgent first, refusals in an archive), the program's **own fetch** every hour (the Himalayas
@@ -37,8 +38,8 @@ the Paseka repository was like.
   - `views/`, `skills/` and `evals/`.
 - `src/` is the program `paseka-plugin-side-hustle`. It reads one C12 `Request` line on stdin and
   writes one `Response` line on stdout.
-- `contracts/c12-plugin.schema.json` is the C12 1.0.0 schema, vendored from `pasekahq/paseka` at
-  `681efc9a`.
+- `contracts/c12-plugin.schema.json` is the C12 1.1.0 schema, vendored from `pasekahq/paseka` at
+  `555ff536` (pasekahq/paseka#772).
 - `ci/check_package.py` checks the package against that schema and the host's conventions.
 - `ci/assemble_package.sh` assembles the install archive from `package/` and the built program.
 - `tools/digest_to_ingest.py` turns the job-pipeline digest's `items.jsonl` after a cursor into

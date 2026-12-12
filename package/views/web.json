@@ -1,5 +1,21 @@
 {
   "view": "web",
+  "tabs": [
+    {
+      "id": "feed",
+      "title": {
+        "en": "Feed",
+        "ru": "Лента"
+      }
+    },
+    {
+      "id": "platforms",
+      "title": {
+        "en": "Platforms",
+        "ru": "Площадки"
+      }
+    }
+  ],
   "components": [
     {
       "type": "stat",
@@ -26,17 +42,8 @@
     },
     {
       "type": "list",
-      "id": "cards",
-      "title": {
-        "en": "Platforms: urgent first",
-        "ru": "Площадки: срочное наверху"
-      },
-      "tool": "side_hustle_profiles",
-      "args": {}
-    },
-    {
-      "type": "list",
       "id": "feed",
+      "tab": "feed",
       "title": {
         "en": "Feed: waiting for a decision",
         "ru": "Лента: ждут решения"
@@ -50,6 +57,7 @@
     {
       "type": "list",
       "id": "sent",
+      "tab": "feed",
       "title": {
         "en": "Sent",
         "ru": "Отправлено"
@@ -61,20 +69,22 @@
       }
     },
     {
-      "type": "list",
-      "id": "archive",
+      "type": "cards",
+      "id": "cards",
+      "tab": "platforms",
       "title": {
-        "en": "Platforms archive",
-        "ru": "Архив площадок"
+        "en": "Platforms: urgent first",
+        "ru": "Площадки: срочное первым"
       },
       "tool": "side_hustle_profiles",
       "args": {
-        "archived": true
+        "with_archive": true
       }
     },
     {
       "type": "list",
       "id": "platforms",
+      "tab": "platforms",
       "title": {
         "en": "Platforms and their rules",
         "ru": "Площадки и их правила"
