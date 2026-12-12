@@ -177,6 +177,10 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 200
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Only the gigs still open for a decision (scored, drafted, confirm_send, outbox, waiting_owner)."
         }
       }
     },

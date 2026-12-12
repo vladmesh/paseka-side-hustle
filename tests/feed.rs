@@ -102,6 +102,11 @@ fn the_feed_lists_newest_first_with_filters_a_limit_and_the_latest_draft() {
         ["h-3", "h-2"]
     );
     assert_eq!(
+        ids(&result(&dir, FEED, json!({"open": true}))["items"]),
+        ["h-2", "f-1", "h-1"],
+        "the open feed leaves the skipped gig out"
+    );
+    assert_eq!(
         refusal(&run(&call(
             &dir,
             FEED,

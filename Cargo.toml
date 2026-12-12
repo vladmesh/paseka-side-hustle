@@ -1,7 +1,7 @@
 [package]
 name = "paseka-plugin-side-hustle"
 description = "The program of the personal Paseka plugin side_hustle (C12): one feed of side gigs fetched from Himalayas and job-alert mail, their scores, drafts, send states and questions, and the owner's platform cards."
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.89"
 license = "AGPL-3.0-only"
