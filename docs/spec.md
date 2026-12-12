@@ -166,3 +166,47 @@ Keywords are a table seeded from `seed/keywords.json`, because C12 has no free-t
 - Any paid plan.
 
 The repository holds no secrets and no personal data: fixtures are fictional.
+
+## 0.1.0: platform cards, own fetch, banned words, the stored rate
+
+Owner request 2026-12-12 (convenient platform cards on the dashboard), with the plan of the
+read-only review of all the owner's platforms. Migration `0002-cards-fetch.sql`.
+
+- **Platform cards** (`side_hustle_profiles`, table `profile`): one card per platform the owner
+  has an account on, written by `put` from the owner's records, never seeded (this repository
+  holds no personal data). A card holds its status, checklist lines (`profile` or `check`,
+  done/not/unknown, `confirmed`), blockers (`what`, `action`, `url`, `due`, `owner`,
+  `confirmed`), a rating line, a note and the link. The program ranks the live cards: 0 a
+  confirmed due date within 14 days or past, 1 a blocked account the owner can clear, 2 another
+  owner step, 3 nothing to do; an unconfirmed line or blocker is shown under «to check» and never
+  ranks. The web tab lists them right after «Ждёт вас» (`list`: `text` = title and the head
+  blocker with its due date, `detail` = status, to do, profile, checks, rating, also, to check,
+  reply mode, checked day; `url` the profile). `status = archived` (a refusal, a closed account)
+  goes to its own list «Архив площадок» near the bottom.
+- **Own fetch** (`side_hustle_fetch`, `[[schedule]] every = "1h"`): through the host's broker
+  (`rights.network`: `himalayas.app:443`, `oauth2.googleapis.com:443`,
+  `gmail.googleapis.com:443`) the program reads
+  - the Himalayas feed `/jobs/api?limit=20`, newest first, by `nextCursor` until a job older
+    than the last run's newest (cursor in `fetch_state`), at most 8 pages a run; it keeps
+    contract, part-time and temporary jobs open to one of the owner's `place`s (none = any), the
+    text the job's own description, the link Himalayas' `applicationLink`;
+  - the owner's job-alert mail with the built-in Google connector's secrets
+    (`rights.secrets`: `GOOGLE_OAUTH_CLIENT`, `GOOGLE_OAUTH_TOKEN`; read only): mails since the
+    last run from `platform.mail_from` senders, each parsed by its platform's parser (Freelancer
+    «projects might interest you»: one gig per project, the project's lines as its text);
+    a mail is read once (`mail_seen`).
+
+  Then it ingests them as `side_hustle_ingest`. A failing source is a `troubles` entry, not a
+  refusal; the host's run that finds gigs to draft emits one `notify`.
+- **Modes by the terms** for all sixteen platforms (`docs/platforms.md`): Himalayas `auto_send`
+  at most, set to `draft_and_link` on the live store until the owner connects the Himalayas
+  account; Freelancer.com, Upwork, PeoplePerHour, Truelancer `draft_and_link`; the rest
+  `notify_only`.
+- **Banned words** (`side_hustle_words`, table `banned`): a draft holding one, as whole words in
+  any case, is refused from the assistant and the owner alike. A skipped or applied gig takes a
+  new draft version without moving (to rewrite a draft that breaks a rule); a sent one none.
+  The same tool edits the keywords and the places.
+- **EUR->USD** (`side_hustle_rate`, table `rate`): the assistant stores the ECB rate the owner's
+  finances keep (`finances_rate`); ingest and fetch convert EUR budgets by the request's
+  `eur_usd`, else the latest stored rate. (`[[uses]]` may only call a `read` tool, and
+  finances has no read tool with its rates, so the program cannot pull it itself.)

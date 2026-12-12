@@ -10,15 +10,19 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.0.2, in progress.** The package speaks C12 1.0.0, the contract Paseka requires from
-v0.1.0. The package, the store's schema and seed, the program's `migrate` and `seed`, all eight
-tools, the assistant's skill and the evals are in place. The spec is
+Status: **0.1.0.** The package speaks C12 1.0.0, the contract Paseka requires from v0.1.0. Twelve
+tools: the feed (ingest, draft, outbox, mark, feed, day, waiting), the platform rules, the
+owner's **platform cards** (status, profile, checks, blockers with due dates, rating, link;
+urgent first, refusals in an archive), the program's **own fetch** every hour (the Himalayas
+feed by cursor and the Freelancer.com alert mails, each gig with its original text), the word
+lists (keywords, banned words a draft may not hold, places) and the EUR->USD rate. The spec is
 [docs/spec.md](docs/spec.md).
 
 | Platform | Mode | Why |
 |---|---|---|
-| Himalayas | send after your tap | Its terms allow a Personal Agent (clause 30A); it has an apply-link tool in its MCP server |
-| Freelancer.com | draft and link | Its terms forbid automated access, the API included (clause 33) |
+| Himalayas | send after your tap (draft and link until its account is connected) | Its terms allow a Personal Agent (clause 30A); it has an apply-link tool in its MCP server |
+| Freelancer.com, Upwork, PeoplePerHour, Truelancer | draft and link | Their terms forbid automated access; you apply by hand with the draft |
+| Contra, Mercor, micro1, Proxify, Lemon.io, YunoJuno, Fiverr, Alignerr, Kaggle, Outlier, MentorCruise | notices only | No job feed to apply to, or the terms forbid any automated access |
 
 [docs/platforms.md](docs/platforms.md) has the clauses, and
 [docs/plugin-dx-notes.md](docs/plugin-dx-notes.md) records what building a Paseka plugin outside
@@ -66,7 +70,7 @@ On the Paseka host (x86_64 Linux):
 ```sh
 gh run download <run-id> --repo vladmesh/paseka-side-hustle --name side_hustle-package
 sha256sum -c SHA256SUMS
-paseka plugin install side_hustle-0.0.2.tar.gz
+paseka plugin install side_hustle-0.1.0.tar.gz
 paseka plugin enable side_hustle
 ```
 

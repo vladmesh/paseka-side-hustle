@@ -81,11 +81,13 @@ fn next(ctx: &Ctx<'_>, platform: &Platform) -> Result<(&'static str, Option<Kind
 }
 
 /// Stores a draft version of a gig; a `scored` gig moves on by its platform's mode and
-/// `send_policy`, a gig already drafted only gains the version.
+/// `send_policy`, a gig already drafted, skipped, failed or applied by the owner only gains the
+/// version (so a draft that breaks the owner's rules can be rewritten). A text that holds a
+/// banned word (`side_hustle_words`) is refused, from the assistant and the owner alike.
 ///
 /// # Errors
-/// `not_found` for an unknown gig, `conflict` for a closed or unscored one, `invalid` for an
-/// empty or too long text or a `notify_only` platform.
+/// `not_found` for an unknown gig, `conflict` for a sent or unscored one, `invalid` for an empty
+/// or too long text, a text with a banned word or a `notify_only` platform.
 pub fn draft(conn: &mut Connection, ctx: &Ctx<'_>, args: &DraftArgs) -> Result<Value, Fail> {
     if args.text.trim().is_empty() {
         return Err(invalid("a draft text is not empty"));
@@ -103,7 +105,19 @@ pub fn draft(conn: &mut Connection, ctx: &Ctx<'_>, args: &DraftArgs) -> Result<V
     });
     let tx = conn.transaction()?;
     let mut gig = gig::load(&tx, args.gig_id)?;
-    refuse_closed(&gig)?;
+    if gig.state == "sent" {
+        return Err(conflict(format!(
+            "gig {} is sent: its reply is history",
+            gig.id
+        )));
+    }
+    let hits = crate::words::banned_in(&tx, &args.text)?;
+    if !hits.is_empty() {
+        return Err(invalid(format!(
+            "the draft holds banned words: {}; write it again from the owner's approved pitch",
+            hits.join(", ")
+        )));
+    }
     let platform = platform(&tx, &gig.platform)?;
     if platform.mode == "notify_only" {
         return Err(invalid(format!(
@@ -111,7 +125,10 @@ pub fn draft(conn: &mut Connection, ctx: &Ctx<'_>, args: &DraftArgs) -> Result<V
             gig.platform
         )));
     }
-    if gig.state != "scored" && !DRAFTED.contains(&gig.state.as_str()) {
+    if gig.state != "scored"
+        && !DRAFTED.contains(&gig.state.as_str())
+        && !CLOSED.contains(&gig.state.as_str())
+    {
         return Err(conflict(format!(
             "gig {} is {}, not scored",
             gig.id, gig.state

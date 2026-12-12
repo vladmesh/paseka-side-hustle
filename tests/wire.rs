@@ -11,7 +11,7 @@ fn migrate_then_seed_once_loads_the_platform_table() {
     let dir = fresh_store("seed");
     let migrated = run(&request(&dir, "migrate"));
     assert_eq!(migrated["ok"], json!(true), "{migrated}");
-    assert_eq!(migrated["result"], json!({"from": 0, "to": 1}));
+    assert_eq!(migrated["result"], json!({"from": 0, "to": 2}));
 
     let seeded = run(&request(&dir, "seed"));
     assert_eq!(seeded["ok"], json!(true), "{seeded}");
@@ -33,20 +33,31 @@ fn migrate_then_seed_once_loads_the_platform_table() {
         .expect("rows")
         .collect::<Result<_, _>>()
         .expect("collect");
+    let mode_of = |key: &str| {
+        modes
+            .iter()
+            .find(|(k, _, _)| k == key)
+            .map(|(_, mode, max)| (mode.as_str(), max.as_str()))
+    };
     assert_eq!(
-        modes,
-        vec![
-            (
-                "freelancer_com".to_owned(),
-                "draft_and_link".to_owned(),
-                "draft_and_link".to_owned()
-            ),
-            (
-                "himalayas".to_owned(),
-                "auto_send".to_owned(),
-                "auto_send".to_owned()
-            ),
-        ]
+        mode_of("freelancer_com"),
+        Some(("draft_and_link", "draft_and_link"))
+    );
+    assert_eq!(mode_of("himalayas"), Some(("auto_send", "auto_send")));
+    assert_eq!(
+        mode_of("upwork"),
+        Some(("draft_and_link", "draft_and_link"))
+    );
+    assert_eq!(mode_of("fiverr"), Some(("notify_only", "notify_only")));
+    assert_eq!(modes.len(), 16, "the owner's sixteen platforms: {modes:?}");
+    let rank = |m: &str| {
+        ["notify_only", "draft_and_link", "auto_send"]
+            .iter()
+            .position(|x| *x == m)
+    };
+    assert!(
+        modes.iter().all(|(_, mode, max)| rank(mode) <= rank(max)),
+        "no mode above what its terms allow: {modes:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

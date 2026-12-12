@@ -235,7 +235,7 @@ fn a_draft_text_over_8000_characters_is_invalid() {
 }
 
 #[test]
-fn a_closed_or_unknown_gig_takes_no_draft() {
+fn a_skipped_gig_takes_a_version_without_moving_and_an_unknown_one_none() {
     let dir = ready("draft-closed");
     let id = new_gig(&dir, "mail:Freelancer", "f-1");
     ok(draft(&dir, id, "confirm_each", DAY));
@@ -244,7 +244,11 @@ fn a_closed_or_unknown_gig_takes_no_draft() {
         MARK,
         json!({"gig_id": id, "outcome": "skipped", "reason": "too far"}),
     )));
-    assert_eq!(refusal(&draft(&dir, id, "confirm_each", DAY)), "conflict");
+    let again = ok(draft(&dir, id, "confirm_each", DAY));
+    assert_eq!(again["gig"]["state"], json!("skipped"));
+    assert_eq!(again["gig"]["draft_version"], json!(2));
+    assert!(again.get("asked").is_none(), "a closed gig asks nothing");
+    assert_eq!(state(&dir, id).0, "skipped");
     assert_eq!(refusal(&draft(&dir, 999, "confirm_each", DAY)), "not_found");
     assert_eq!(
         refusal(&call_on(

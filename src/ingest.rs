@@ -27,21 +27,29 @@ pub struct Args {
     eur_usd: Option<f64>,
 }
 
-/// One digest item.
-#[derive(Debug, Deserialize)]
+/// One digest item: from the assistant's call, or made by the program's own fetch.
+#[derive(Debug, Clone, Deserialize)]
 pub struct Item {
-    source: String,
-    id: String,
-    title: String,
-    url: String,
+    /// The source, such as `himalayas` or `mail:Freelancer`; it names the platform.
+    pub source: String,
+    /// The source's id of the gig.
+    pub id: String,
+    /// The title as the source gives it.
+    pub title: String,
+    /// The link to the gig.
+    pub url: String,
+    /// The gig's original text.
     #[serde(default)]
-    text: String,
+    pub text: String,
+    /// When it was posted: Unix seconds or an ISO 8601 text.
     #[serde(default)]
-    posted: Option<Value>,
+    pub posted: Option<Value>,
+    /// The budget as the source writes it.
     #[serde(default)]
-    budget: String,
+    pub budget: String,
+    /// What else the source gives (Himalayas: `company_slug`, `job_slug`).
     #[serde(default)]
-    extra: Map<String, Value>,
+    pub extra: Map<String, Value>,
 }
 
 struct Platform {
@@ -63,7 +71,15 @@ fn check(args: &Args) -> Result<(), Fail> {
     {
         return Err(invalid("eur_usd is a positive number"));
     }
-    for (i, item) in args.items.iter().enumerate() {
+    check_items(&args.items)
+}
+
+/// Each item names its source, id, title and url, and its `posted` is a number, a text or null.
+///
+/// # Errors
+/// `invalid` naming the first bad field.
+pub fn check_items(items: &[Item]) -> Result<(), Fail> {
+    for (i, item) in items.iter().enumerate() {
         for (field, value) in [
             ("source", &item.source),
             ("id", &item.id),
@@ -119,7 +135,7 @@ fn keywords(tx: &Transaction<'_>) -> Result<Vec<(String, i64)>, Fail> {
 }
 
 /// `text` lowercased with every whitespace run as one space.
-fn normalize(text: &str) -> String {
+pub fn normalize(text: &str) -> String {
     text.to_lowercase()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -131,7 +147,7 @@ fn is_word_char(c: char) -> bool {
 }
 
 /// Whether `word` occurs in `hay` as whole words; both are normalized.
-fn has_word(hay: &str, word: &str) -> bool {
+pub fn has_word(hay: &str, word: &str) -> bool {
     !word.is_empty()
         && hay.match_indices(word).any(|(i, _)| {
             !hay[..i].chars().next_back().is_some_and(is_word_char)
@@ -243,7 +259,7 @@ fn iso_seconds(s: &str) -> Option<i64> {
 }
 
 /// Days since 1970-01-01 of a proleptic Gregorian date.
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -253,13 +269,47 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// Days since 1970-01-01 of a `YYYY-MM-DD` day; none for another text.
+pub fn day_number(day: &str) -> Option<i64> {
+    let b = day.as_bytes();
+    if day.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let part = |from: usize, len: usize| -> Option<i64> {
+        let text = day.get(from..from + len)?;
+        text.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| text.parse().ok())?
+    };
+    let (y, m, d) = (part(0, 4)?, part(5, 2)?, part(8, 2)?);
+    ((1..=12).contains(&m) && (1..=31).contains(&d)).then(|| days_from_civil(y, m, d))
+}
+
 /// Ingests `args.items`; answers the counts, the skipped items, the unmapped sources and the
-/// gigs that need a draft.
+/// gigs that need a draft. An EUR budget is converted by the request's `eur_usd`, else by the
+/// latest stored rate (`side_hustle_rate`), else it stays unknown.
 ///
 /// # Errors
 /// `invalid` arguments or settings, or a store failure.
 pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value, Fail> {
     check(args)?;
+    ingest_items(conn, ctx, &args.items, args.eur_usd)
+}
+
+/// Ingests checked `items` in one transaction, converting EUR by `eur_usd` or the stored rate.
+///
+/// # Errors
+/// `invalid` settings, or a store failure.
+pub fn ingest_items(
+    conn: &mut Connection,
+    ctx: &Ctx<'_>,
+    items: &[Item],
+    eur_usd: Option<f64>,
+) -> Result<Value, Fail> {
+    let eur_usd = match eur_usd {
+        Some(rate) => Some(rate),
+        None => crate::rate::latest(conn)?.map(|(_, rate)| rate),
+    };
     let rate_cents = ctx.decimal_cents("rate_usd_h")?;
     let min_score = ctx.int("min_score")?;
     let tx = conn.transaction()?;
@@ -274,7 +324,7 @@ pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value
     let mut skipped = Vec::new();
     let mut unknown_source: Vec<&str> = Vec::new();
     let mut need_draft = Vec::new();
-    for item in &args.items {
+    for item in items {
         let Some(platform) = platforms.iter().find(|p| p.sources.contains(&item.source)) else {
             if !unknown_source.contains(&item.source.as_str()) {
                 unknown_source.push(&item.source);
@@ -300,7 +350,7 @@ pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value
             duplicates += 1;
             continue;
         }
-        let pay = budget::parse(&item.budget, args.eur_usd);
+        let pay = budget::parse(&item.budget, eur_usd);
         let extra = Value::Object(item.extra.clone()).to_string();
         let found_why = format!("from {}", item.source);
         tx.execute(

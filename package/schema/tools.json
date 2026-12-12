@@ -268,5 +268,288 @@
       "type": "object",
       "description": "{answered?: {id, answer, gig: {id, state}}, open: [{id, question, options, created_at}]}"
     }
+  },
+  "side_hustle_profiles": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "archived": {
+          "type": "boolean",
+          "description": "List the archive instead of the live cards."
+        },
+        "put": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "title",
+              "status"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "description": "The platform key, such as fiverr."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "An https:// link to the profile."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "in_progress",
+                  "blocked",
+                  "archived"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "checklist": {
+                "type": "array",
+                "maxItems": 30,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label",
+                    "kind",
+                    "done"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "profile",
+                        "check"
+                      ]
+                    },
+                    "done": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "confirmed": {
+                      "type": "boolean",
+                      "description": "Shown by a mail or the live page; false puts the line under «to check». Default true."
+                    }
+                  }
+                }
+              },
+              "blockers": {
+                "type": "array",
+                "maxItems": 15,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "what"
+                  ],
+                  "properties": {
+                    "what": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "action": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "due": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "owner": {
+                      "type": "boolean",
+                      "description": "Only the owner can clear it."
+                    },
+                    "confirmed": {
+                      "type": "boolean",
+                      "description": "Shown by a mail or the live page; an unconfirmed blocker never makes a card urgent. Default true."
+                    }
+                  }
+                }
+              },
+              "rating": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "archived_why": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "archived_until": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "checked_at": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "description": "Cards to write; a card replaces the stored one of its key whole."
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{items: [{key, text, detail, url, title, status, rank, urgent, days_left, checklist, blockers, rating, mode, checked_at}], urgent, written}: the live cards, rank 0 (a confirmed due date within 14 days or past) first, then 1 (blocked, the owner can clear it), 2 (an owner step), 3 (nothing to do); or, with archived, the archive by title with archived_why and archived_until. `text` and `detail` are what the dashboard's list shows."
+    }
+  },
+  "side_hustle_fetch": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "himalayas",
+              "mail"
+            ]
+          }
+        },
+        "max_pages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Himalayas pages (20 jobs each) to read at most; default 8."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{himalayas: {pages, jobs, kept}, mail: {listed, read, items}, added, duplicates, skipped, need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}], troubles: [{source, code, message}]}. A source that failed is a trouble (no_network, no_google, google_refused, unreachable), tried again on the next run."
+    }
+  },
+  "side_hustle_words": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keywords": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -10,
+            "maximum": 10
+          },
+          "description": "Keyword to its weight; null drops it."
+        },
+        "ban": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "unban": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "unplace": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{keywords: [{word, weight}], banned: [word], places: [name]} after the changes."
+    }
+  },
+  "side_hustle_rate": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "eur_usd",
+            "day",
+            "source"
+          ],
+          "properties": {
+            "eur_usd": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "USD per 1 EUR, as the ECB publishes it (1.0801)."
+            },
+            "day": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "ECB (through finances_rate), or owner."
+            }
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "{latest: {day, eur_usd, source} | null}"
+    }
   }
 }

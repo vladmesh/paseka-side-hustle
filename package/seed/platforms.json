@@ -16,6 +16,7 @@
     "max_mode": "draft_and_link",
     "channel": "none",
     "sources": ["mail:Freelancer"],
+    "mail_from": "freelancer.com",
     "tos_url": "https://www.freelancer.com/about/terms",
     "tos_clause": "33. Access and Interference: \"you will not use any robot, spider, scraper or other automated means to access the Website via any means, including for the avoidance of doubt access to our API or application programming interface, for any purpose without our express written permission.\""
   }

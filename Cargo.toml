@@ -1,7 +1,7 @@
 [package]
 name = "paseka-plugin-side-hustle"
-description = "The program of the personal Paseka plugin side_hustle (C12): one feed of side gigs, their scores, drafts, send states and questions."
-version = "0.0.2"
+description = "The program of the personal Paseka plugin side_hustle (C12): one feed of side gigs fetched from Himalayas and job-alert mail, their scores, drafts, send states and questions, and the owner's platform cards."
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "AGPL-3.0-only"
@@ -16,6 +16,12 @@ path = "src/main.rs"
 serde = { version = "1", default-features = false, features = ["std", "derive"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+# ADR-0151: the connected socket arrives from the host's broker by SCM_RIGHTS (C11 BrokerReply).
+rustix = { version = "1", default-features = false, features = ["std", "net"] }
+# TLS over the brokered socket (rustls with ring and the bundled web roots, as the Paseka garmin
+# plugin): GET and POST on one kept-alive connection per host, no HTTP client crate.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = { version = "1", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"

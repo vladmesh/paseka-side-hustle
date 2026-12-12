@@ -1,5 +1,5 @@
 //! The program of the personal Paseka plugin `side_hustle`: one C12 `Request` in, one
-//! `Response` out: `migrate`, `seed` and the eight tools of the manifest (docs/spec.md).
+//! `Response` out: `migrate`, `seed` and the twelve tools of the manifest (docs/spec.md).
 //!
 //! The C12 wire types are written here by hand: Paseka's `paseka-contracts` crate is not
 //! published, so a plugin outside the Paseka repository cannot depend on its generated types
@@ -8,13 +8,19 @@
 
 pub mod budget;
 pub mod feed;
+pub mod fetch;
 pub mod flow;
 pub mod gig;
 pub mod ingest;
+pub mod mail;
+pub mod net;
 pub mod platforms;
+pub mod profiles;
+pub mod rate;
 pub mod store;
 pub mod tools;
 pub mod wire;
+pub mod words;
 
 use std::path::Path;
 
@@ -66,6 +72,8 @@ fn run(request: &Request) -> Result<Done, Fail> {
                 by_owner: request.face == "client",
                 by_host: request.face == "host",
                 settings: &request.settings,
+                secrets: &request.secrets,
+                broker: request.broker.as_deref(),
             };
             let args = request.args.clone().unwrap_or_default();
             tools::call(&mut conn, &ctx, tool, &args)
