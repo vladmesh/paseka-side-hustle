@@ -282,6 +282,10 @@
           "type": "boolean",
           "description": "List the archive instead of the live cards."
         },
+        "with_archive": {
+          "type": "boolean",
+          "description": "List the live cards and then the archive, each archived item marked archived: true (the dashboard's cards grid)."
+        },
         "put": {
           "type": "array",
           "maxItems": 50,
@@ -374,6 +378,11 @@
                       "minLength": 1,
                       "maxLength": 300
                     },
+                    "short": {
+                      "type": "string",
+                      "maxLength": 32,
+                      "description": "A few words for the badge on the card's face, such as «нет ID»; absent, what cut short."
+                    },
                     "action": {
                       "type": "string",
                       "maxLength": 300
@@ -428,7 +437,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{items: [{key, text, detail, url, title, status, rank, urgent, days_left, checklist, blockers, rating, mode, checked_at}], urgent, written}: the live cards, rank 0 (a confirmed due date within 14 days or past) first, then 1 (blocked, the owner can clear it), 2 (an owner step), 3 (nothing to do); or, with archived, the archive by title with archived_why and archived_until. `text` and `detail` are what the dashboard's list shows."
+      "description": "{items: [{key, text, detail, url, title, status, rank, urgent, days_left, checklist, blockers, rating, mode, checked_at, chip, progress, badges, due, steps, checks, facts}], urgent, written}: the live cards, rank 0 (a confirmed due date within 14 days or past) first, then 1 (blocked, the owner can clear it), 2 (an owner step), 3 (nothing to do); or, with archived, the archive by title with archived_why, archived_until and archived: true; with with_archive, both, the archive last. `chip`, `progress`, `badges`, `due`, `steps`, `checks` and `facts` are the C12 `CardItem` keys the dashboard's cards grid draws; `text` and `detail` are a list's line."
     }
   },
   "side_hustle_fetch": {

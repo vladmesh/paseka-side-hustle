@@ -101,6 +101,9 @@ due dates. Update a card (`put`, the whole card) only from what a mail or the li
 a claim you could not confirm goes in with `confirmed: false`, which shows it under «to check»
 and never as a deadline. A refusal or a closed account is `status: "archived"` with
 `archived_why` (and `archived_until` when the platform names a date).
+Give each blocker a `short`: two or three words in the owner's language for the red badge on
+the dashboard's card, such as «нет ID», «старый текст профиля», «нужен адрес» (at most 32
+characters); without it the badge is the start of `what`, cut. Put the place to act in `url`.
 
 ## 3. Answer «Ждёт вас» with an offered option
 

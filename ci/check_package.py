@@ -35,7 +35,7 @@ MODES = ["notify_only", "draft_and_link", "auto_send"]
 
 # The C12 version of the vendored schema (pasekahq/paseka crates/core/src/plugins/manifest.rs
 # `CONTRACT`): the host accepts its own major at a minor up to its own.
-CONTRACT = (1, 0)
+CONTRACT = (1, 1)
 
 # The keys C12 1.0.0 removed, each with the line the host refuses it with in any contract version
 # (crates/core/src/plugins/manifest.rs `REMOVED`). `None` is the table itself.

@@ -17,16 +17,27 @@ pub const URGENT_DAYS: i64 = 14;
 const MAX_PUT: usize = 50;
 /// The longest label, action or note, in characters.
 const MAX_TEXT: usize = 300;
+/// The longest short badge of a blocker, in characters.
+const MAX_SHORT: usize = 32;
+/// A blocker's badge cut from its `what` when it has no `short`, in characters.
+const CUT_SHORT: usize = 26;
+/// The most badges on a card's face; the rest are counted in one more badge.
+const MAX_BADGES: usize = 4;
+/// A confirmed due date this many days away or nearer is drawn amber when not yet urgent.
+const SOON_DAYS: i64 = 30;
 
 const STATUSES: [&str; 4] = ["active", "in_progress", "blocked", "archived"];
 
 /// The arguments of `side_hustle_profiles`: none lists the live cards, `archived: true` the
-/// archive; `put` writes cards first, `remove` drops them.
+/// archive, `with_archive: true` the live cards and then the archive; `put` writes cards first,
+/// `remove` drops them.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfilesArgs {
     #[serde(default)]
     archived: bool,
+    #[serde(default)]
+    with_archive: bool,
     #[serde(default)]
     put: Vec<ProfileIn>,
     #[serde(default)]
@@ -90,6 +101,9 @@ pub struct Check {
 #[serde(deny_unknown_fields)]
 pub struct Blocker {
     what: String,
+    /// A few words for the badge on the card's face, such as «no ID»; absent, `what` cut short.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    short: String,
     #[serde(default)]
     action: String,
     #[serde(default)]
@@ -167,6 +181,11 @@ fn check(p: &ProfileIn) -> Result<(), Fail> {
     }
     for (i, b) in p.blockers.iter().enumerate() {
         text(&format!("{k}.blockers[{i}].what"), &b.what, true)?;
+        if b.short.trim().chars().count() > MAX_SHORT {
+            return Err(invalid(format!(
+                "{k}.blockers[{i}].short: at most {MAX_SHORT} characters"
+            )));
+        }
         text(&format!("{k}.blockers[{i}].action"), &b.action, false)?;
         link(&format!("{k}.blockers[{i}].url"), &b.url)?;
         day(&format!("{k}.blockers[{i}].due"), b.due.as_ref())?;
@@ -369,6 +388,34 @@ impl Words {
         }
     }
 
+    /// The status chip's words and tone.
+    fn chip(&self, status: &str) -> (&'static str, &'static str) {
+        let tone = match status {
+            "active" => "good",
+            "in_progress" => "warn",
+            "blocked" => "bad",
+            _ => "neutral",
+        };
+        let text = match (status, self.ru) {
+            ("in_progress", false) => "in progress",
+            ("in_progress", true) => "в работе",
+            (s, _) => self.status(s),
+        };
+        (text, tone)
+    }
+
+    /// The short days-left of a due label: `9 d` («9 дн.»), `today`, `3 d overdue`.
+    fn left_short(&self, days: i64) -> String {
+        match (days, self.ru) {
+            (0, false) => "today".to_owned(),
+            (0, true) => "сегодня".to_owned(),
+            (d, false) if d < 0 => format!("{} d overdue", -d),
+            (d, true) if d < 0 => format!("просрочено {} дн.", -d),
+            (d, false) => format!("{d} d"),
+            (d, true) => format!("{d} дн."),
+        }
+    }
+
     fn left(&self, days: i64) -> String {
         match (days, self.ru) {
             (0, false) => "today".to_owned(),
@@ -398,6 +445,120 @@ fn marks(card: &Card, kind: CheckKind) -> String {
         }
     }
     parts.join("; ")
+}
+
+/// The badge words of a blocker: its `short`, else its `what` cut to [`CUT_SHORT`] characters.
+fn badge_text(b: &Blocker) -> String {
+    let short = b.short.trim();
+    if !short.is_empty() {
+        return short.to_owned();
+    }
+    let what = b.what.trim();
+    if what.chars().count() <= CUT_SHORT {
+        return what.to_owned();
+    }
+    let cut: String = what.chars().take(CUT_SHORT - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// The keys of the dashboard's `cards` component (C12 1.1.0 `CardItem`) for a live card: the
+/// status chip, the profile's progress (lines done of all lines), a badge per confirmed blocker
+/// (red when only the owner can clear it), the nearest confirmed due date, and, opened by a tap,
+/// the steps with their links, the checklist and the facts.
+fn card_keys(card: &Card, ranked: &Ranked<'_>, ctx: &Ctx<'_>, w: &Words) -> Value {
+    let year = &ctx.day[..4];
+    let (chip, tone) = w.chip(&card.status);
+    let mut out = serde_json::Map::new();
+    out.insert("chip".into(), json!({"text": chip, "tone": tone}));
+    if !card.checklist.is_empty() {
+        let done = card
+            .checklist
+            .iter()
+            .filter(|c| c.confirmed && c.done == Some(true))
+            .count();
+        out.insert(
+            "progress".into(),
+            json!({"value": done, "max": card.checklist.len()}),
+        );
+    }
+    let tone_of = |b: &Blocker| if b.owner { "bad" } else { "warn" };
+    let confirmed: Vec<&Blocker> = card.blockers.iter().filter(|b| b.confirmed).collect();
+    let mut badges: Vec<Value> = confirmed
+        .iter()
+        .take(MAX_BADGES)
+        .map(|b| json!({"text": badge_text(b), "tone": tone_of(b)}))
+        .collect();
+    if confirmed.len() > MAX_BADGES {
+        badges
+            .push(json!({"text": format!("+{}", confirmed.len() - MAX_BADGES), "tone": "neutral"}));
+    }
+    out.insert("badges".into(), Value::Array(badges));
+    if let (Some(left), Some(day)) = (
+        ranked.days_left,
+        confirmed.iter().filter_map(|b| b.due.as_deref()).min(),
+    ) {
+        let tone = if left <= URGENT_DAYS {
+            "bad"
+        } else if left <= SOON_DAYS {
+            "warn"
+        } else {
+            "neutral"
+        };
+        out.insert(
+            "due".into(),
+            json!({"text": format!("{} · {}", short_day(day, year), w.left_short(left)), "tone": tone}),
+        );
+    }
+    let mut ordered: Vec<&Blocker> = confirmed.iter().filter(|b| b.owner).copied().collect();
+    ordered.extend(confirmed.iter().filter(|b| !b.owner).copied());
+    ordered.extend(card.blockers.iter().filter(|b| !b.confirmed));
+    let steps: Vec<Value> = ordered
+        .iter()
+        .map(|b| {
+            let what = if b.action.trim().is_empty() {
+                b.what.trim().to_owned()
+            } else {
+                b.action.trim().to_owned()
+            };
+            let text = if b.confirmed {
+                what
+            } else {
+                format!("{}: {what}", w.pick("to check", "проверить"))
+            };
+            let text = match &b.due {
+                Some(due) => format!("{text} ({} {})", w.pick("by", "до"), short_day(due, year)),
+                None => text,
+            };
+            let tone = if b.confirmed { tone_of(b) } else { "neutral" };
+            let mut step = json!({"text": text, "tone": tone});
+            if b.url.starts_with("https://") {
+                step["url"] = json!(b.url);
+            }
+            step
+        })
+        .collect();
+    out.insert("steps".into(), Value::Array(steps));
+    let checks: Vec<Value> = card
+        .checklist
+        .iter()
+        .map(|c| json!({"text": c.label, "done": if c.confirmed { c.done } else { None }}))
+        .collect();
+    out.insert("checks".into(), Value::Array(checks));
+    let mut facts = Vec::new();
+    if !card.rating.is_empty() {
+        facts.push(json!({"label": w.pick("rating", "рейтинг"), "value": card.rating}));
+    }
+    if let Some(mode) = &card.mode {
+        facts.push(json!({"label": w.pick("replies", "отклики"), "value": w.mode(mode)}));
+    }
+    if !card.note.is_empty() {
+        facts.push(json!({"label": w.pick("note", "заметка"), "value": card.note}));
+    }
+    if card.checked_at.len() >= 10 {
+        facts.push(json!({"label": w.pick("checked", "сверено"), "value": short_day(&card.checked_at[..10], year)}));
+    }
+    out.insert("facts".into(), Value::Array(facts));
+    Value::Object(out)
 }
 
 fn live_item(card: &Card, ranked: &Ranked<'_>, ctx: &Ctx<'_>, w: &Words) -> Value {
@@ -496,7 +657,7 @@ fn live_item(card: &Card, ranked: &Ranked<'_>, ctx: &Ctx<'_>, w: &Words) -> Valu
         ));
     }
     let mark = if urgent { "⚠ " } else { "" };
-    json!({
+    let mut item = json!({
         "key": card.key,
         "text": format!("{mark}{} — {head}", card.title),
         "detail": detail.join(" · "),
@@ -511,7 +672,16 @@ fn live_item(card: &Card, ranked: &Ranked<'_>, ctx: &Ctx<'_>, w: &Words) -> Valu
         "rating": card.rating,
         "mode": card.mode,
         "checked_at": card.checked_at,
-    })
+    });
+    merge(&mut item, card_keys(card, ranked, ctx, w));
+    item
+}
+
+/// Adds the keys of `extra` to the object `item`.
+fn merge(item: &mut Value, extra: Value) {
+    if let (Some(item), Value::Object(extra)) = (item.as_object_mut(), extra) {
+        item.extend(extra);
+    }
 }
 
 fn archived_item(card: &Card, ctx: &Ctx<'_>, w: &Words) -> Value {
@@ -537,7 +707,14 @@ fn archived_item(card: &Card, ctx: &Ctx<'_>, w: &Words) -> Value {
     if !card.note.is_empty() {
         detail.push(card.note.clone());
     }
-    json!({
+    let mut facts = Vec::new();
+    if !card.archived_why.is_empty() {
+        facts.push(json!({"label": w.pick("why", "почему"), "value": card.archived_why}));
+    }
+    if !card.note.is_empty() {
+        facts.push(json!({"label": w.pick("note", "заметка"), "value": card.note}));
+    }
+    let mut item = json!({
         "key": card.key,
         "text": format!("{} — {why}", card.title),
         "detail": detail.join(" · "),
@@ -546,7 +723,23 @@ fn archived_item(card: &Card, ctx: &Ctx<'_>, w: &Words) -> Value {
         "status": card.status,
         "archived_why": card.archived_why,
         "archived_until": card.archived_until,
-    })
+        "archived": true,
+        "chip": {"text": w.status("archived"), "tone": "neutral"},
+        "facts": facts,
+    });
+    if let Some(until) = &card.archived_until {
+        let text = if until.as_str() <= ctx.day {
+            w.pick("may apply again", "можно снова").to_owned()
+        } else {
+            format!(
+                "{} {}",
+                w.pick("again from", "снова с"),
+                short_day(until, "")
+            )
+        };
+        item["due"] = json!({"text": text, "tone": "neutral"});
+    }
+    item
 }
 
 /// Writes the `put` cards and drops the `remove` ones in one transaction, then answers the live
@@ -577,7 +770,7 @@ pub fn profiles(conn: &mut Connection, ctx: &Ctx<'_>, args: &ProfilesArgs) -> Re
     }
     let w = Words { ru: ctx.ru };
     let cards = cards(&tx, args.archived)?;
-    let items: Vec<Value> = if args.archived {
+    let mut items: Vec<Value> = if args.archived {
         cards.iter().map(|c| archived_item(c, ctx, &w)).collect()
     } else {
         let mut ranked: Vec<(&Card, Ranked<'_>)> =
@@ -598,6 +791,10 @@ pub fn profiles(conn: &mut Connection, ctx: &Ctx<'_>, args: &ProfilesArgs) -> Re
             .collect()
     };
     let urgent = items.iter().filter(|i| i["urgent"] == json!(true)).count();
+    if args.with_archive && !args.archived {
+        let gone = self::cards(&tx, true)?;
+        items.extend(gone.iter().map(|c| archived_item(c, ctx, &w)));
+    }
     tx.commit()?;
     Ok(json!({"items": items, "urgent": urgent, "written": args.put.len()}))
 }
