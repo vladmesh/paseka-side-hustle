@@ -402,8 +402,8 @@ fn a_blocked_platforms_badges_are_all_red_and_a_long_step_is_cut_for_the_face() 
     assert_eq!(
         item(&answer, "fict_stuck")["badges"],
         json!([
-            {"text": "needs sign-in", "tone": "bad"},
-            {"text": "waiting list", "tone": "bad"}
+            {"text": "waiting list", "tone": "bad"},
+            {"text": "needs sign-in", "tone": "bad"}
         ]),
         "red whether or not only the owner can clear it"
     );
