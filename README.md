@@ -10,7 +10,7 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.2.0.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
+Status: **0.2.1.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
 Paseka whose host speaks 1.1.0. Twelve
 tools: the feed (ingest, draft, outbox, mark, feed, day, waiting), the platform rules, the
 owner's **platform cards** (status, profile, checks, blockers with due dates, rating, link;

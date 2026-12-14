@@ -375,3 +375,45 @@ fn a_card_carries_the_dashboards_card_keys_and_the_archive_comes_last_with_archi
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_blocked_platforms_badges_are_all_red_and_a_long_step_is_cut_for_the_face() {
+    let dir = ready("cards-blocked-tone");
+    let blockers = json!([
+        {"what": "waiting list", "short": "waiting list"},
+        {"what": "sign in", "short": "needs sign-in", "owner": true},
+    ]);
+    let mut long = card(
+        "fict_long",
+        "Fict Long",
+        "active",
+        json!([
+            {"what": "x", "action": "press «Complete verification» (a foreign passport may fail)",
+             "due": "2026-12-14", "owner": true},
+            {"what": "x", "action": "paste the approved text into the profile and save it twice over"},
+        ]),
+    );
+    long["checklist"] = json!([]);
+    put(
+        &dir,
+        json!([card("fict_stuck", "Fict Stuck", "blocked", blockers), long]),
+    );
+    let answer = ok(run(&call(&dir, PROFILES, json!({}))));
+    assert_eq!(
+        item(&answer, "fict_stuck")["badges"],
+        json!([
+            {"text": "needs sign-in", "tone": "bad"},
+            {"text": "waiting list", "tone": "bad"}
+        ]),
+        "red whether or not only the owner can clear it"
+    );
+    assert_eq!(
+        item(&answer, "fict_long")["steps"],
+        json!([
+            {"text": "press «Complete verification» (by 14.12)", "tone": "bad"},
+            {"text": "paste the approved text into the profile…", "tone": "warn"}
+        ]),
+        "the trailing parenthesis goes first, then the cut ends at a word"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
