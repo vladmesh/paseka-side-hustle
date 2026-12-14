@@ -411,7 +411,7 @@ fn a_blocked_platforms_badges_are_all_red_and_a_long_step_is_cut_for_the_face() 
         item(&answer, "fict_long")["steps"],
         json!([
             {"text": "press «Complete verification» (by 14.12)", "tone": "bad"},
-            {"text": "paste the approved text into the profile…", "tone": "warn"}
+            {"text": "paste the approved text into the profile and…", "tone": "warn"}
         ]),
         "the trailing parenthesis goes first, then the cut ends at a word"
     );
