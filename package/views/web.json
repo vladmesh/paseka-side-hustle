@@ -73,8 +73,8 @@
       "id": "cards",
       "tab": "platforms",
       "title": {
-        "en": "Platforms: urgent first",
-        "ru": "Площадки: срочное первым"
+        "en": "Urgent first",
+        "ru": "Срочное первым"
       },
       "tool": "side_hustle_profiles",
       "args": {

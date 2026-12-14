@@ -169,6 +169,17 @@ Keywords are a table seeded from `seed/keywords.json`, because C12 has no free-t
 
 The repository holds no secrets and no personal data: fixtures are fictional.
 
+## 0.2.1: polish after the live check (2026-12-14)
+
+The 0.2.0 grid was checked on the live dashboard (desktop 1440, mobile 390). Three fixes:
+
+- a **blocked** platform's badges are all red (`bad`), not amber when the owner is not the only
+  one who can clear the blocker; on the other statuses the owner/other rule stands;
+- the cards component's title no longer repeats the sub-tab's name («Срочное первым»; the
+  contract requires a title, so it cannot be left out);
+- a step on a card's face is at most 48 characters before its due day: the trailing parenthesis
+  goes first, then the text ends at a word with `…`; the blocker's full `what` is kept.
+
 ## 0.2.0: the platforms as cards in a sub-tab
 
 Owner request 2026-12-12 (msg 19290): the cards as text lines above the feed were still

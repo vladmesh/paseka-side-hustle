@@ -25,6 +25,8 @@ const CUT_SHORT: usize = 26;
 const MAX_BADGES: usize = 4;
 /// A confirmed due date this many days away or nearer is drawn amber when not yet urgent.
 const SOON_DAYS: i64 = 30;
+/// The longest step on a card's face, in characters, before its due day is added.
+const MAX_STEP: usize = 48;
 
 const STATUSES: [&str; 4] = ["active", "in_progress", "blocked", "archived"];
 
@@ -461,6 +463,29 @@ fn badge_text(b: &Blocker) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// A step cut to [`MAX_STEP`] characters for the card's face: a long text loses its trailing
+/// parenthesis first, then ends at a word with `…`. The full words stay in the blocker's `what`.
+fn short_step(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= MAX_STEP {
+        return text.to_owned();
+    }
+    if let Some(open) = text.rfind(" (")
+        && text.ends_with(')')
+    {
+        let head = text[..open].trim_end();
+        if !head.is_empty() && head.chars().count() <= MAX_STEP {
+            return head.to_owned();
+        }
+    }
+    let cut: String = text.chars().take(MAX_STEP - 1).collect();
+    let cut = match cut.rfind(' ') {
+        Some(at) if at > MAX_STEP / 2 => &cut[..at],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end())
+}
+
 /// The keys of the dashboard's `cards` component (C12 1.1.0 `CardItem`) for a live card: the
 /// status chip, the profile's progress (lines done of all lines), a badge per confirmed blocker
 /// (red when only the owner can clear it), the nearest confirmed due date, and, opened by a tap,
@@ -481,7 +506,9 @@ fn card_keys(card: &Card, ranked: &Ranked<'_>, ctx: &Ctx<'_>, w: &Words) -> Valu
             json!({"value": done, "max": card.checklist.len()}),
         );
     }
-    let tone_of = |b: &Blocker| if b.owner { "bad" } else { "warn" };
+    // On a blocked platform every blocker is red: the account is stuck, not merely behind.
+    let blocked = card.status == "blocked";
+    let tone_of = |b: &Blocker| if b.owner || blocked { "bad" } else { "warn" };
     let confirmed: Vec<&Blocker> = card.blockers.iter().filter(|b| b.confirmed).collect();
     let mut badges: Vec<Value> = confirmed
         .iter()
@@ -520,6 +547,7 @@ fn card_keys(card: &Card, ranked: &Ranked<'_>, ctx: &Ctx<'_>, w: &Words) -> Valu
             } else {
                 b.action.trim().to_owned()
             };
+            let what = short_step(&what);
             let text = if b.confirmed {
                 what
             } else {
