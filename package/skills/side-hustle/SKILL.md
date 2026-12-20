@@ -44,10 +44,20 @@ owner what a tool answered; never compute a score, a rank or a state yourself.
 ## 1. New gigs come by themselves
 
 The host runs `side_hustle_fetch` every hour, and a caller on the owner's host polls its
-Nibwright source every 1-2 minutes. When a run finds gigs that need a draft, the plugin wakes you
-with one notify («N new gigs need a draft reply»): read `side_hustle_feed {state:
-"scored"}` and draft each one that is at or above `min_score` (step 2). Tell the owner about a
-`troubles` entry only when it repeats (a source down for hours), with its message as given.
+Nibwright source every 1-2 minutes. When a run adds gigs at or above `min_score`, the plugin
+wakes you with one notify that lists the best of them, a line each, best first:
+`<platform>, score <score>: <title> · <budget> · <url>` (a long title ends with `…`), and
+`+N more` when more qualify than fit in it.
+
+- Judge each listed gig from the notify text itself: its title, budget and score against the
+  owner's rate and skills. Never answer it silently.
+- Relay to the owner each gig worth their time, with its title, budget and link as listed, and
+  draft it (step 2): its `gig_id` is in `side_hustle_feed {state: "scored"}`. A gig of a
+  `notify_only` platform is only relayed, never drafted.
+- On `+N more`, open `side_hustle_feed {state: "scored"}` and judge the rest the same way.
+
+Tell the owner about a `troubles` entry only when it repeats (a source down for hours), with its
+message as given.
 
 Once a day, after the ECB publishes (about 16:00 CET), keep the EUR->USD rate current: read the
 owner's finances (`finances_rate {}` lists the stored rates; when today's USD rate is missing,

@@ -1,7 +1,7 @@
 //! The program's own fetch on a scripted network: the Himalayas feed by cursor, the job-alert
 //! mail through a fictional Google grant, the Nibwright minute poll, dedupe across runs and
-//! sources, troubles instead of refusals, and the Freelancer and Nibwright alert and HTML parsers
-//! on fictional mail.
+//! sources, troubles instead of refusals, the notify of the best new gigs, and the Freelancer and
+//! Nibwright alert and HTML parsers on fictional mail.
 
 mod common;
 
@@ -16,6 +16,7 @@ use paseka_plugin_side_hustle::mail::{self, Mail};
 use paseka_plugin_side_hustle::net::{Https, Reply};
 use paseka_plugin_side_hustle::store;
 use paseka_plugin_side_hustle::tools::Ctx;
+use paseka_plugin_side_hustle::wire::NOTIFY_MAX;
 use serde_json::{Map, Value, json};
 
 /// A fictional Freelancer alert in the shape of the real one.
@@ -166,13 +167,13 @@ fn fetch_now(
     net: &Rc<RefCell<Net>>,
     broker: Option<&str>,
     by_host: bool,
-) -> (Value, usize) {
+) -> (Value, Vec<String>) {
     let face = if by_host { "host" } else { "agent" };
     fetch_as(dir, net, broker, face, json!({}), false)
 }
 
 /// A run of the fetch with `args` by a caller of `face` (`agent`, `client` or `host`), in Russian
-/// when `ru`.
+/// when `ru`; answers the result and the text of each notify.
 fn fetch_as(
     dir: &Path,
     net: &Rc<RefCell<Net>>,
@@ -180,7 +181,7 @@ fn fetch_as(
     face: &str,
     args: Value,
     ru: bool,
-) -> (Value, usize) {
+) -> (Value, Vec<String>) {
     let settings = settings();
     let secrets = secrets();
     let ctx = Ctx {
@@ -200,7 +201,15 @@ fn fetch_as(
         move |_: &str| -> Result<Box<dyn Https>, String> { Ok(Box::new(Fake(Rc::clone(&shared)))) };
     let done = fetch::fetch(&mut conn, &ctx, &args, &mut connect)
         .unwrap_or_else(|f| panic!("{}: {}", f.code, f.message));
-    (done.result, done.events.len())
+    let notes = done
+        .events
+        .iter()
+        .map(|e| {
+            assert_eq!(e.name, "notify");
+            e.payload["text"].as_str().expect("notify text").to_owned()
+        })
+        .collect();
+    (done.result, notes)
 }
 
 #[test]
@@ -235,7 +244,7 @@ fn a_fetch_takes_side_work_from_himalayas_and_projects_from_the_alert_mail() {
             "Rust LLM evals harness"
         ]
     );
-    assert_eq!(events, 1, "the host's run wakes the assistant once");
+    assert_eq!(events.len(), 1, "the host's run wakes the assistant once");
 
     let conn = store::open(&dir).expect("store opens");
     let (url, body, budget, kind): (String, String, String, String) = conn
@@ -287,7 +296,7 @@ fn a_fetch_takes_side_work_from_himalayas_and_projects_from_the_alert_mail() {
         json!(0),
         "a mail read before is not read again"
     );
-    assert_eq!(events, 0);
+    assert!(events.is_empty());
     assert!(
         !net.borrow().log.iter().any(|l| l.contains("messages/m-1")),
         "{:?}",
@@ -303,7 +312,7 @@ fn without_a_broker_or_a_google_grant_the_fetch_answers_its_troubles() {
     let (out, events) = fetch_now(&dir, &net, None, true);
     assert_eq!(out["troubles"][0]["code"], json!("no_network"), "{out}");
     assert_eq!(out["added"], json!(0));
-    assert_eq!(events, 0);
+    assert!(events.is_empty());
 
     let settings = settings();
     let none = Map::new();
@@ -485,10 +494,12 @@ fn a_nibwright_alert_gives_the_same_upwork_items_from_either_part() {
     assert_eq!(item.budget, "$20-$35/hr");
     assert_eq!(
         item.text,
-        "$20-$35/hr · Imaginaria · search: Fict agents (alert only)\nMatch 0.62\nA fictional shop needs a Python chatbot built on LangGraph for its catalog questions and..."
+        "A fictional shop needs a Python chatbot built on LangGraph for its catalog questions and..."
     );
     assert_eq!(item.extra["mail_id"], json!("n-1"));
     assert_eq!(item.extra["country"], json!("Imaginaria"));
+    assert_eq!(item.extra["search"], json!("Fict agents (alert only)"));
+    assert_eq!(item.extra["match"], json!("0.62"));
     assert_eq!(first.items[0].budget, "$200 fixed");
     for other in &alerts[1..] {
         let shape = |a: &mail::Alert| {
@@ -713,7 +724,11 @@ fn the_client_poll_reads_only_nibwright_mail_and_wakes_the_assistant_once() {
         (json!(2), json!(4), json!(1))
     );
     assert_eq!(out["need_draft"].as_array().map(Vec::len), Some(2), "{out}");
-    assert_eq!(events, 1, "the owner's client run wakes the assistant once");
+    assert_eq!(
+        events.len(),
+        1,
+        "the owner's client run wakes the assistant once"
+    );
     let query = fetch::encode(&format!(
         "from:no-reply@nibwright.com after:{}",
         NOW - 2 * 86_400
@@ -764,7 +779,7 @@ fn the_client_poll_reads_only_nibwright_mail_and_wakes_the_assistant_once() {
         ],
         "nothing new costs one token refresh and one list"
     );
-    assert_eq!((out["added"].clone(), events), (json!(0), 0), "{out}");
+    assert_eq!((out["added"].clone(), events.len()), (json!(0), 0), "{out}");
     assert_eq!(
         count(&dir, "SELECT count(*) FROM gig WHERE platform = 'upwork'"),
         2
@@ -794,7 +809,7 @@ fn the_client_poll_reads_only_nibwright_mail_and_wakes_the_assistant_once() {
         "a match in two mails is one gig"
     );
     assert_eq!(out["need_draft"].as_array().map(Vec::len), Some(1), "{out}");
-    assert_eq!(events, 0, "an agent's run wakes nobody");
+    assert!(events.is_empty(), "an agent's run wakes nobody");
 
     net.borrow_mut().log.clear();
     let (out, _) = fetch_as(
@@ -837,7 +852,7 @@ fn the_poll_skips_mail_the_hourly_run_read_and_names_a_lost_upwork_connection() 
         json!({"sources": ["mail"]}),
         false,
     );
-    assert_eq!((out["added"].clone(), events), (json!(2), 1), "{out}");
+    assert_eq!((out["added"].clone(), events.len()), (json!(2), 1), "{out}");
     assert_eq!(fetch_row(&dir, "nibwright"), None);
 
     net.borrow_mut().log.clear();
@@ -870,7 +885,7 @@ fn the_poll_skips_mail_the_hourly_run_read_and_names_a_lost_upwork_connection() 
         (json!(1), json!(0), json!(2)),
         "a mail read twice gives no second gig"
     );
-    assert_eq!(events, 0);
+    assert!(events.is_empty());
 
     let lost = message(
         "n-9",
@@ -912,7 +927,181 @@ fn the_poll_skips_mail_the_hourly_run_read_and_names_a_lost_upwork_connection() 
         false,
     );
     assert_eq!(out["nibwright"], json!({"platforms": 0}), "{out}");
-    assert_eq!(events, 0);
+    assert!(events.is_empty());
     assert!(net.borrow().log.is_empty(), "{:?}", net.borrow().log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Fictional Upwork gigs in arrival order: title, budget and snippet. With `min_score` 4 they
+/// score 5, 0, 9, -1 and 5.
+const NOTIFY_GIGS: [(&str, &str, &str); 5] = [
+    (
+        "Python chatbot on LangGraph for a fictional bookshop's catalogue and its opening hours",
+        "$15-$25/hr",
+        "A fictional bookshop wants answers about its catalogue...",
+    ),
+    (
+        "Logo and a small set of brand colours for a fictional tea room opening in the old town",
+        "$150 fixed",
+        "A fictional tea room needs a logo...",
+    ),
+    (
+        "Rust LLM evals harness for a fictional bakery's ordering assistant with nightly reports",
+        "$60-$80/hr",
+        "A fictional bakery wants nightly reports on its ordering assistant...",
+    ),
+    (
+        "Python script to tidy a fictional bookshop's spreadsheets and export the weekly CSV files",
+        "$15-$25/hr",
+        "A fictional bookshop keeps its sales in many spreadsheets...",
+    ),
+    (
+        "Claude MCP server for a fictional clinic's appointment book, written in plain TypeScript",
+        "$800 fixed",
+        "A fictional clinic wants its appointment book reachable from its assistant...",
+    ),
+];
+
+/// The Nibwright match id of `NOTIFY_GIGS[n]`; its link is 70 characters.
+fn notify_id(n: usize) -> String {
+    format!("cfictnotify{n:02}aaaabbbbccdde")
+}
+
+/// The plain-text card of `NOTIFY_GIGS[n]` found by the Nibwright search `search`.
+fn notify_card(n: usize, search: &str) -> String {
+    let (title, budget, snippet) = NOTIFY_GIGS[n];
+    format!(
+        "{title}\n{budget} · Fictland · search: {search}\nMatch 0.70\n{snippet}\nReview and draft › https://app.nibwright.com/dashboard/matches/{}\n\n",
+        notify_id(n)
+    )
+}
+
+/// A network whose one Nibwright alert `id` lists `cards`.
+fn notify_net(id: &str, cards: &[String]) -> Rc<RefCell<Net>> {
+    let subject = format!("{} new job matches", cards.len());
+    let text = format!("{subject}\n\n{}", cards.concat());
+    mail_net(&[(id, message(id, NIB_FROM, &subject, Some(&text), None))])
+}
+
+#[test]
+fn a_poll_notify_lists_the_best_new_gigs_with_whole_links_within_the_limit() {
+    let dir = ready("fetch-notify-best");
+    let cards: Vec<String> = (0..NOTIFY_GIGS.len())
+        .map(|n| notify_card(n, "Fict broad"))
+        .collect();
+    let net = notify_net("n-5", &cards);
+    let (out, notes) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["added"], json!(5), "{out}");
+    assert_eq!(notes.len(), 1, "one notify: {notes:?}");
+    let text = &notes[0];
+    assert!(text.chars().count() <= NOTIFY_MAX, "{text}");
+    let mut lines: Vec<&str> = text.lines().collect();
+    let more = lines
+        .last()
+        .and_then(|l| l.strip_prefix('+'))
+        .and_then(|l| l.strip_suffix(" more"))
+        .map(|n| n.parse::<usize>().expect("the count of +N more"));
+    if more.is_some() {
+        lines.pop();
+    }
+    assert!(lines.len() >= 2, "{text}");
+    assert_eq!(lines.len() + more.unwrap_or(0), 3, "{text}");
+    let best = [(2, 9), (0, 5), (4, 5)];
+    for (line, (n, score)) in lines.iter().zip(best) {
+        let (title, budget, _) = NOTIFY_GIGS[n];
+        let tail = format!(
+            " · {budget} · https://app.nibwright.com/dashboard/matches/{}",
+            notify_id(n)
+        );
+        let cut = line
+            .strip_prefix(&format!("Upwork, score {score}: "))
+            .and_then(|l| l.strip_suffix(&tail))
+            .unwrap_or_else(|| panic!("gig {n} with its whole link: {line}\n{text}"));
+        assert!(cut.chars().count() <= 80, "{line}");
+        let kept = cut
+            .strip_suffix('…')
+            .expect("a cut title ends with an ellipsis");
+        assert!(title.starts_with(kept), "{line}");
+    }
+    for below in [1, 3] {
+        assert!(!text.contains(&notify_id(below)), "below min_score: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_nibwright_gig_scores_on_its_title_and_snippet_and_below_min_score_wakes_nobody() {
+    let dir = ready("fetch-notify-below");
+    let cards = [notify_card(1, "Rust broad"), notify_card(3, "Rust broad")];
+    let net = notify_net("n-6", &cards);
+    let (out, notes) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["added"], json!(2), "{out}");
+    assert_eq!(out["skipped"], json!(2), "{out}");
+    assert!(
+        notes.is_empty(),
+        "no gig at min_score, no notify: {notes:?}"
+    );
+    let conn = store::open(&dir).expect("store opens");
+    for n in [1, 3] {
+        let (body, reasons, extra): (String, String, String) = conn
+            .query_row(
+                "SELECT body, score_reasons, extra FROM gig WHERE external_id = ?1",
+                [notify_id(n)],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .expect("the gig");
+        assert_eq!(body, NOTIFY_GIGS[n].2, "the snippet alone");
+        let reasons: Vec<String> = serde_json::from_str(&reasons).expect("reasons");
+        assert!(
+            !reasons.iter().any(|r| r.starts_with("rust ")),
+            "the search name does not score: {reasons:?}"
+        );
+        let extra: Value = serde_json::from_str(&extra).expect("extra");
+        assert_eq!(
+            (extra["search"].clone(), extra["match"].clone()),
+            (json!("Rust broad"), json!("0.70"))
+        );
+    }
+    drop(conn);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_notify_only_gig_at_min_score_is_listed_in_the_owners_language() {
+    let dir = ready("fetch-notify-only");
+    sql(
+        &dir,
+        "UPDATE platform SET mode = 'notify_only' WHERE key = 'upwork'",
+    );
+    let net = notify_net("n-7", &[notify_card(2, "Fict broad")]);
+    let (out, notes) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        true,
+    );
+    assert_eq!(out["need_draft"], json!([]), "{out}");
+    assert_eq!(
+        notes,
+        [
+            "Upwork, оценка 9: Rust LLM evals harness for a fictional bakery's ordering assistant with nightly… · $60-$80/hr · https://app.nibwright.com/dashboard/matches/cfictnotify02aaaabbbbccdde"
+        ]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -2,12 +2,12 @@
 # it is written in the strict TOML subset of Paseka (ADR-0119): `<key>_en` and `<key>_ru` are one
 # text per language. The plugin name uses an underscore, not a hyphen: the host asks every
 # plugin for its open questions with the tool `<name>_waiting`, and a tool name allows no hyphen.
-# Status: 0.3.0 (the platform cards as the dashboard's cards grid in a sub-tab of their own, C12
+# Status: 0.3.1 (the platform cards as the dashboard's cards grid in a sub-tab of their own, C12
 # 1.1.0; its own fetch from Himalayas and job-alert mail, Upwork jobs from the Nibwright alert mail
 # with a 1-2 minute poll by an external caller over the client socket, banned words for drafts,
 # the stored EUR->USD rate; twelve tools). See docs/spec.md.
 name = "side_hustle"
-version = "0.3.0"
+version = "0.3.1"
 contract = "1.1.0"
 class = "product"
 default_enabled = false
@@ -32,9 +32,10 @@ hive = false
 secrets = ["GOOGLE_OAUTH_CLIENT", "GOOGLE_OAUTH_TOKEN"]
 
 # The host's job: new gigs from Himalayas and the job-alert mail once an hour while the plugin
-# is on; a run that finds gigs needing a draft wakes the assistant with one notify. The host
-# refuses a job under 15m and gives a job no args, so the 1-2 minute poll of the Nibwright source
-# is an external caller's `call` over the client socket (face client), not a schedule.
+# is on; a run that adds gigs at or above min_score wakes the assistant with one notify listing
+# the best of them. The host refuses a job under 15m and gives a job no args, so the 1-2 minute
+# poll of the Nibwright source is an external caller's `call` over the client socket (face
+# client), not a schedule.
 [[schedule]]
 id = "fetch"
 every = "1h"

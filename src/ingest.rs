@@ -52,8 +52,24 @@ pub struct Item {
     pub extra: Map<String, Value>,
 }
 
+/// A new gig at or above `min_score`, on a platform of any mode.
+#[derive(Debug, Clone)]
+pub struct Qualified {
+    /// The platform's title.
+    pub platform: String,
+    /// The gig's title.
+    pub title: String,
+    /// The budget as the source writes it.
+    pub budget: String,
+    /// The score.
+    pub score: i64,
+    /// The link to the gig.
+    pub url: String,
+}
+
 struct Platform {
     key: String,
+    title: String,
     mode: String,
     sources: Vec<String>,
     enabled: bool,
@@ -104,22 +120,25 @@ pub fn check_items(items: &[Item]) -> Result<(), Fail> {
 }
 
 fn platforms(tx: &Transaction<'_>) -> Result<Vec<Platform>, Fail> {
-    let mut stmt = tx.prepare("SELECT key, mode, sources, enabled FROM platform ORDER BY key")?;
+    let mut stmt =
+        tx.prepare("SELECT key, title, mode, sources, enabled FROM platform ORDER BY key")?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
-            r.get::<_, bool>(3)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, bool>(4)?,
         ))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (key, mode, sources, enabled) = row?;
+        let (key, title, mode, sources, enabled) = row?;
         let sources = serde_json::from_str(&sources)
             .map_err(|e| internal(format!("platform {key}: sources: {e}")))?;
         out.push(Platform {
             key,
+            title,
             mode,
             sources,
             enabled,
@@ -293,10 +312,11 @@ pub fn day_number(day: &str) -> Option<i64> {
 /// `invalid` arguments or settings, or a store failure.
 pub fn ingest(conn: &mut Connection, ctx: &Ctx<'_>, args: &Args) -> Result<Value, Fail> {
     check(args)?;
-    ingest_items(conn, ctx, &args.items, args.eur_usd)
+    Ok(ingest_items(conn, ctx, &args.items, args.eur_usd)?.0)
 }
 
-/// Ingests checked `items` in one transaction, converting EUR by `eur_usd` or the stored rate.
+/// Ingests checked `items` in one transaction, converting EUR by `eur_usd` or the stored rate;
+/// answers as [`ingest`] does, and the new gigs at or above `min_score` in the items' order.
 ///
 /// # Errors
 /// `invalid` settings, or a store failure.
@@ -305,7 +325,7 @@ pub fn ingest_items(
     ctx: &Ctx<'_>,
     items: &[Item],
     eur_usd: Option<f64>,
-) -> Result<Value, Fail> {
+) -> Result<(Value, Vec<Qualified>), Fail> {
     let eur_usd = match eur_usd {
         Some(rate) => Some(rate),
         None => crate::rate::latest(conn)?.map(|(_, rate)| rate),
@@ -324,6 +344,7 @@ pub fn ingest_items(
     let mut skipped = Vec::new();
     let mut unknown_source: Vec<&str> = Vec::new();
     let mut need_draft = Vec::new();
+    let mut qualified = Vec::new();
     for item in items {
         let Some(platform) = platforms.iter().find(|p| p.sources.contains(&item.source)) else {
             if !unknown_source.contains(&item.source.as_str()) {
@@ -397,7 +418,16 @@ pub fn ingest_items(
             let why = format!("{summary}; below min_score {min_score}");
             move_to(&tx, ctx, gig, "scored", "skipped", &why)?;
             skipped.push(json!({"source": item.source, "id": item.id, "why": why}));
-        } else if platform.mode != "notify_only" {
+            continue;
+        }
+        qualified.push(Qualified {
+            platform: platform.title.clone(),
+            title: item.title.clone(),
+            budget: item.budget.clone(),
+            score: points,
+            url: item.url.clone(),
+        });
+        if platform.mode != "notify_only" {
             need_draft.push(json!({
                 "gig_id": gig,
                 "platform": platform.key,
@@ -410,11 +440,12 @@ pub fn ingest_items(
         }
     }
     tx.commit()?;
-    Ok(json!({
+    let answer = json!({
         "added": added,
         "duplicates": duplicates,
         "skipped": skipped,
         "unknown_source": unknown_source,
         "need_draft": need_draft,
-    }))
+    });
+    Ok((answer, qualified))
 }

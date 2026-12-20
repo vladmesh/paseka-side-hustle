@@ -10,7 +10,7 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.3.0.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
+Status: **0.3.1.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
 Paseka whose host speaks 1.1.0. Twelve
 tools: the feed (ingest, draft, outbox, mark, feed, day, waiting), the platform rules, the
 owner's **platform cards** (status, profile, checks, blockers with due dates, rating, link;
@@ -35,8 +35,8 @@ socket `plugins.sock` the line
 {"op":"call","plugin":"side_hustle","tool":"side_hustle_fetch","args":{"sources":["nibwright"]}}
 ```
 
-A run with nothing new is one Google token refresh and one Gmail list. A run that finds gigs to
-draft wakes the assistant with one notify.
+A run with nothing new is one Google token refresh and one Gmail list. A run that adds gigs at or
+above `min_score` wakes the assistant with one notify that lists the best of them.
 
 [docs/platforms.md](docs/platforms.md) has the clauses, and
 [docs/plugin-dx-notes.md](docs/plugin-dx-notes.md) records what building a Paseka plugin outside
@@ -84,7 +84,7 @@ On the Paseka host (x86_64 Linux):
 ```sh
 gh run download <run-id> --repo vladmesh/paseka-side-hustle --name side_hustle-package
 sha256sum -c SHA256SUMS
-paseka plugin install side_hustle-0.3.0.tar.gz
+paseka plugin install side_hustle-0.3.1.tar.gz
 paseka plugin enable side_hustle
 ```
 
