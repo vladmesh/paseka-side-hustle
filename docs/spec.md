@@ -47,7 +47,8 @@ stops at `scored`, shown in the feed. Every change writes a `gig_event` row
 
 - `side_hustle_platforms set` changes a mode or turns a platform on or off. It refuses a mode
   above `max_mode`.
-- Upwork is out of the MVP (owner, 2026-12-05).
+- Upwork (`draft_and_link`) gets its jobs only as Nibwright alert mail; see "0.3.0: Upwork jobs
+  from Nibwright alert mail" below.
 
 ## Tools (package/plugin.toml has the descriptions, schema/tools.json the shapes)
 

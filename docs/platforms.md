@@ -19,11 +19,10 @@ never drives a browser as the main path, and sends at most `daily_send_cap` repl
 
 ## Why these two
 
-- Upwork was the first draft-and-link choice. It is out of the MVP at the owner's request
-  (2026-12-05) and comes back later. For the record, Upwork's Acceptable Use Policy §3.5 says
-  "use a robot, spider, scraper, or similar mechanisms on our site without written permission"
-  is not allowed (Wayback copy of `upwork.com/legal`, 2026-12-03). That makes it
-  `draft_and_link` when it comes back.
+- Upwork is `draft_and_link`: its Acceptable Use Policy §3.5 says "use a robot, spider,
+  scraper, or similar mechanisms on our site without written permission" is not allowed (Wayback
+  copy of `upwork.com/legal`, 2026-12-03). Its jobs come only through Nibwright's alert mail (see
+  "Upwork through Nibwright"), and the owner applies by hand with the draft.
 - Himalayas was preferred to freelancermap for the auto-send slot:
   - Himalayas names an AI assistant acting for one person as allowed (30A), and has a public API
     and an MCP server with an apply-link tool.

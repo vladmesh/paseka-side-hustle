@@ -84,7 +84,7 @@ On the Paseka host (x86_64 Linux):
 ```sh
 gh run download <run-id> --repo vladmesh/paseka-side-hustle --name side_hustle-package
 sha256sum -c SHA256SUMS
-paseka plugin install side_hustle-0.1.1.tar.gz
+paseka plugin install side_hustle-0.3.0.tar.gz
 paseka plugin enable side_hustle
 ```
 
