@@ -181,8 +181,9 @@ set none, and lets `fetch_state` hold the source `nibwright`.
   most 6 cards, each its title, `<budget> · <client country> · search: <name>`, `Match <score>`,
   a description snippet and the link `https://app.nibwright.com/dashboard/matches/<id>`. Each
   card with a link is one item of source `mail:Upwork`: `id` the match id, `url` the match link,
-  `budget` as written (`$200 fixed`, `$20-$35/hr`), `text` the budget line, the match line and the
-  snippet, `extra` `mail_id`, `country`, `search` and `match`. The id comes from the `text/plain`
+  `budget` as written (`$200 fixed`, `$20-$35/hr`), `text` the description snippet alone (so the
+  score reads only the title and the snippet, never the search name), `extra` `mail_id`,
+  `country`, `search` and `match`. The id comes from the `text/plain`
   part when it holds the links, else from the hrefs of the `text/html` part. A card without a link
   is counted in the answer's `unlinked`; `And N more waiting in your dashboard.` adds N to `more`
   (the mail does not hold those jobs). The mail has no Upwork link and no posting time, so the gig's
@@ -207,8 +208,8 @@ set none, and lets `fetch_state` hold the source `nibwright`.
   ```
 
   A call of face `client` gets the same broker and secrets as the host's job. A run of face `host`
-  or `client` that finds gigs needing a draft emits the one `notify` (the host delivers at most 6
-  per plugin per hour); a run of face `agent` emits none.
+  or `client` emits the fetch's one `notify` ("Own fetch" below; the host delivers at most 6 per
+  plugin per hour); a run of face `agent` emits none.
 
 ## 0.2.1: polish after the live check (2026-12-14)
 
@@ -272,7 +273,18 @@ read-only review of all the owner's platforms. Migration `0002-cards-fetch.sql`.
     a mail is read once (`mail_seen`).
 
   Then it ingests them as `side_hustle_ingest`. A failing source is a `troubles` entry, not a
-  refusal; the host's run that finds gigs to draft emits one `notify`.
+  refusal.
+
+  A run of face `host` or `client` that adds gigs at or above `min_score` (on any platform, a
+  `notify_only` one included) emits one `notify` that lists them, so the assistant can judge and
+  relay them from its text: the best first (highest score, ties in arrival order), at most 3, one
+  line each `<platform title>, score <score>: <title> · <budget> · <url>` (`оценка` in Russian;
+  an empty budget is left out), then `+N more` (`+N ещё`) when N more qualify. The text is at
+  most 280 characters (`NotifyPayload.text`) and a url is never cut: a title is at most 80
+  characters, cut shorter with `…` to fit, down to 16; then the lowest lines move into `+N more`;
+  the best gig is always listed. With Nibwright's links, 80-character titles and budgets like
+  `$15-$25/hr`, two lines fit. A run whose new gigs are all below `min_score`, or that adds
+  none, emits no `notify`; a run of face `agent` emits none.
 - **Modes by the terms** for all sixteen platforms (`docs/platforms.md`): Himalayas `auto_send`
   at most, set to `draft_and_link` on the live store until the owner connects the Himalayas
   account; Freelancer.com, Upwork, PeoplePerHour, Truelancer `draft_and_link`; the rest

@@ -362,8 +362,9 @@ fn more_waiting(line: &str) -> Option<usize> {
 
 /// A Nibwright alert of Upwork jobs: each card is its title, its `<budget> · <country> ·
 /// search: <name>` line, `Match <score>`, a description snippet and the link of its match. The
-/// match id comes from the `text/plain` part when it carries the links, else from the hrefs of
-/// the `text/html` part. Test digests and account alerts list no gig.
+/// item's text is the snippet alone, so the search name never scores. The match id comes from
+/// the `text/plain` part when it carries the links, else from the hrefs of the `text/html` part.
+/// Test digests and account alerts list no gig.
 pub fn nibwright(source: &str, mail: &Mail) -> Alert {
     let mut out = Alert::default();
     if !from_domain(&mail.from, NIBWRIGHT) || mail.subject.starts_with("Test:") {
@@ -409,7 +410,7 @@ pub fn nibwright(source: &str, mail: &Mail) -> Alert {
             out.unlinked += 1;
             continue;
         };
-        let mut body = vec![lines[head]];
+        let mut snippet = Vec::new();
         let mut extra = Map::new();
         extra.insert("mail_id".to_owned(), json!(mail.id));
         if let Some(country) = parts[1..].iter().find(|p| !p.starts_with("search:")) {
@@ -422,17 +423,19 @@ pub fn nibwright(source: &str, mail: &Mail) -> Alert {
             if line.starts_with("Review and draft") || is_link(line) {
                 break;
             }
-            if let Some(score) = line.strip_prefix("Match ") {
-                extra.insert("match".to_owned(), json!(score.trim()));
+            match line.strip_prefix("Match ") {
+                Some(score) => {
+                    extra.insert("match".to_owned(), json!(score.trim()));
+                }
+                None => snippet.push(*line),
             }
-            body.push(line);
         }
         out.items.push(Item {
             source: source.to_owned(),
             url: format!("{NIBWRIGHT_MATCH}{id}"),
             id,
             title: lines[title].to_owned(),
-            text: body.join("\n"),
+            text: snippet.join("\n"),
             posted: (mail.at > 0).then(|| json!(mail.at)),
             budget: parts[0].to_owned(),
             extra,

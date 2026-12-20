@@ -14,19 +14,19 @@
 //!   host's client socket. Its run with nothing new is one token refresh and one list.
 //!
 //! The host runs `himalayas` and `mail` every hour (`[[schedule]]`); a run of the host or the
-//! owner's client that finds gigs needing a draft wakes the assistant with one `notify`. A source
-//! that fails is recorded and tried again on the next run; the answer says why in `troubles`, it
-//! is not a refusal.
+//! owner's client that adds gigs at or above `min_score` wakes the assistant with one `notify`
+//! listing the best of them. A source that fails is recorded and tried again on the next run; the
+//! answer says why in `troubles`, it is not a refusal.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::ingest::{self, Item, MAX_ITEMS};
+use crate::ingest::{self, Item, MAX_ITEMS, Qualified};
 use crate::mail;
 use crate::net::{self, Https};
 use crate::tools::{Ctx, Done, Fail, internal, invalid};
-use crate::wire::EventOut;
+use crate::wire::{EventOut, NOTIFY_MAX};
 use crate::words;
 
 /// The Himalayas feed's host.
@@ -53,6 +53,13 @@ const FIRST_MAIL_SPAN: i64 = 2 * 86_400;
 const MAIL_OVERLAP: i64 = 3_600;
 /// The sources that read mail, each with its own cursor.
 const MAIL_SOURCES: [&str; 2] = ["mail", "nibwright"];
+
+/// The gigs a fetch's notify lists at most.
+const NOTICE_GIGS: usize = 3;
+/// The longest title a notify line carries, characters.
+const NOTICE_TITLE: usize = 80;
+/// The shortest a title is cut to before its line moves into `+N more`, but for the best gig.
+const NOTICE_TITLE_MIN: usize = 16;
 
 /// The Himalayas employment types kept: side work, not a full-time job.
 const KEPT_TYPES: [&str; 5] = [
@@ -575,6 +582,76 @@ fn gmail(
     Ok(out)
 }
 
+/// `title` with its whitespace folded, cut to `cap` characters by a trailing ellipsis.
+fn cut_title(title: &str, cap: usize) -> String {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.chars().count() <= cap {
+        return title;
+    }
+    if cap == 0 {
+        return String::new();
+    }
+    let mut out: String = title.chars().take(cap - 1).collect();
+    out.truncate(out.trim_end().len());
+    out.push('…');
+    out
+}
+
+/// The notify line of `gig`, its title cut to `cap`: platform, score, title, budget and url.
+fn notice_line(gig: &Qualified, cap: usize, ru: bool) -> String {
+    let score = if ru { "оценка" } else { "score" };
+    let parts: Vec<String> = [cut_title(&gig.title, cap), gig.budget.trim().to_owned()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .chain([gig.url.clone()])
+        .collect();
+    format!(
+        "{}, {score} {}: {}",
+        gig.platform,
+        gig.score,
+        parts.join(" · ")
+    )
+}
+
+/// The notify text of a run's `gigs` at or above `min_score`, none without one: the best
+/// [`NOTICE_GIGS`] (ties in arrival order) a line each, then `+N more` for the rest, within
+/// [`NOTIFY_MAX`] characters with every url whole. To fit, titles are cut down to
+/// [`NOTICE_TITLE_MIN`], then the lowest lines move into `+N more`; the best gig stays.
+fn notice(gigs: &[Qualified], ru: bool) -> Option<String> {
+    let mut best: Vec<&Qualified> = gigs.iter().collect();
+    best.sort_by_key(|g| std::cmp::Reverse(g.score));
+    let most = best.len().min(NOTICE_GIGS);
+    if most == 0 {
+        return None;
+    }
+    let text = |listed: usize, cap: usize| {
+        let mut lines: Vec<String> = best[..listed]
+            .iter()
+            .map(|g| notice_line(g, cap, ru))
+            .collect();
+        let more = best.len() - listed;
+        if more > 0 {
+            lines.push(if ru {
+                format!("+{more} ещё")
+            } else {
+                format!("+{more} more")
+            });
+        }
+        lines.join("\n")
+    };
+    for listed in (1..=most).rev() {
+        let floor = if listed == 1 { 0 } else { NOTICE_TITLE_MIN };
+        if let Some(fit) = (floor..=NOTICE_TITLE)
+            .rev()
+            .map(|cap| text(listed, cap))
+            .find(|t| t.chars().count() <= NOTIFY_MAX)
+        {
+            return Some(fit);
+        }
+    }
+    Some(text(1, 0))
+}
+
 /// Fetches the asked sources and ingests what they hold; see the module.
 ///
 /// # Errors
@@ -666,6 +743,7 @@ pub fn fetch(
     let mut duplicates = 0;
     let mut skipped = 0;
     let mut need_draft: Vec<Value> = Vec::new();
+    let mut qualified: Vec<Qualified> = Vec::new();
     // A run that reached an hourly source records the day's feed even when it found nothing
     // new; the minute poll of `nibwright` alone writes no `ingest_run` row for nothing.
     let reached = report.get("himalayas").is_some() || mail_done.iter().any(|m| m.0 == "mail");
@@ -675,7 +753,8 @@ pub fn fetch(
         items.chunks(MAX_ITEMS).collect()
     };
     for chunk in chunks {
-        let out = ingest::ingest_items(conn, ctx, chunk, None)?;
+        let (out, worthy) = ingest::ingest_items(conn, ctx, chunk, None)?;
+        qualified.extend(worthy);
         added += out["added"].as_i64().unwrap_or_default();
         duplicates += out["duplicates"].as_i64().unwrap_or_default();
         skipped += out["skipped"].as_array().map_or(0, Vec::len);
@@ -718,15 +797,9 @@ pub fn fetch(
     let more: usize = mail_done.iter().map(|m| m.1.more).sum();
     let unlinked: usize = mail_done.iter().map(|m| m.1.unlinked).sum();
     let mut events = Vec::new();
-    if (ctx.by_host || ctx.by_owner) && !need_draft.is_empty() {
-        let n = need_draft.len();
-        let text = if ctx.ru {
-            format!(
-                "Подработки: {n} новых заказов ждут черновика отклика (side_hustle_feed, state scored)"
-            )
-        } else {
-            format!("Side gigs: {n} new gigs need a draft reply (side_hustle_feed, state scored)")
-        };
+    if (ctx.by_host || ctx.by_owner)
+        && let Some(text) = notice(&qualified, ctx.ru)
+    {
         events.push(EventOut::notify(&text));
     }
     let troubles: Vec<Value> = troubles.iter().map(|t| t.json(ctx)).collect();
