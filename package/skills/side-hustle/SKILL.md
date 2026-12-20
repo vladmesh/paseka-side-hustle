@@ -29,8 +29,9 @@ owner what a tool answered; never compute a score, a rank or a state yourself.
   numbers, for the owner's questions.
 - `side_hustle_platforms {set?: {key, mode?, enabled?}}`: the platform table. Change it only when
   the owner asks; a mode above `max_mode` is refused, and you never try to get around that.
-- `side_hustle_fetch {sources?, max_pages?}`: fetch now (the host does it every hour). Answers
-  the counts, `need_draft` and `troubles` (a source that failed, in the owner's words).
+- `side_hustle_fetch {sources?, max_pages?}`: fetch now (the host does it every hour; a caller
+  on the owner's host polls `sources: ["nibwright"]`, the Upwork alerts, every 1-2 minutes).
+  Answers the counts, `need_draft` and `troubles` (a source that failed, in the owner's words).
 - `side_hustle_profiles {archived?, put?, remove?}`: the platform cards, urgent first; the
   archive with `archived: true`.
 - `side_hustle_words {keywords?, ban?, unban?, places?, unplace?}`: keywords with weights,
@@ -42,8 +43,9 @@ owner what a tool answered; never compute a score, a rank or a state yourself.
 
 ## 1. New gigs come by themselves
 
-The host runs `side_hustle_fetch` every hour. When it finds gigs that need a draft, the plugin
-wakes you with one notify («N new gigs need a draft reply»): read `side_hustle_feed {state:
+The host runs `side_hustle_fetch` every hour, and a caller on the owner's host polls its
+Nibwright source every 1-2 minutes. When a run finds gigs that need a draft, the plugin wakes you
+with one notify («N new gigs need a draft reply»): read `side_hustle_feed {state:
 "scored"}` and draft each one that is at or above `min_score` (step 2). Tell the owner about a
 `troubles` entry only when it repeats (a source down for hours), with its message as given.
 

@@ -9,10 +9,14 @@
 //! - **Job-alert mail** in the owner's Gmail (the built-in Google connector's secrets, read
 //!   only): the mails since the last run from the senders of `platform.mail_from`, each parsed
 //!   by its platform's parser into one gig per project with the mail's own text.
+//! - **Nibwright** (`nibwright`), the same mail read for the Upwork platform only, from
+//!   Nibwright's sender alone: a cheap source an external caller polls every 1-2 minutes over the
+//!   host's client socket. Its run with nothing new is one token refresh and one list.
 //!
-//! The host runs it every hour (`[[schedule]]`); a run that finds gigs needing a draft wakes the
-//! assistant with one `notify`. A source that fails is recorded and tried again next hour; the
-//! answer says why in `troubles`, it is not a refusal.
+//! The host runs `himalayas` and `mail` every hour (`[[schedule]]`); a run of the host or the
+//! owner's client that finds gigs needing a draft wakes the assistant with one `notify`. A source
+//! that fails is recorded and tried again on the next run; the answer says why in `troubles`, it
+//! is not a refusal.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -35,6 +39,8 @@ pub const GMAIL: &str = "gmail.googleapis.com";
 pub const CLIENT_SECRET: &str = "GOOGLE_OAUTH_CLIENT";
 /// The stash name of the owner's Google grant (`{"refresh_token", "scope"}`).
 pub const TOKEN_SECRET: &str = "GOOGLE_OAUTH_TOKEN";
+/// The sender of Nibwright's job alerts.
+const NIBWRIGHT_SENDER: &str = "no-reply@nibwright.com";
 
 /// Pages of the Himalayas feed one run reads by default, and at most.
 const DEFAULT_PAGES: u32 = 8;
@@ -45,6 +51,8 @@ const MAX_MAILS: usize = 30;
 const FIRST_MAIL_SPAN: i64 = 2 * 86_400;
 /// The overlap of a mail run with the last one, seconds (Gmail's `after:` is coarse).
 const MAIL_OVERLAP: i64 = 3_600;
+/// The sources that read mail, each with its own cursor.
+const MAIL_SOURCES: [&str; 2] = ["mail", "nibwright"];
 
 /// The Himalayas employment types kept: side work, not a full-time job.
 const KEPT_TYPES: [&str; 5] = [
@@ -59,7 +67,7 @@ const KEPT_TYPES: [&str; 5] = [
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FetchArgs {
-    /// `himalayas`, `mail` or both (default).
+    /// `himalayas`, `mail` and `nibwright`; default `himalayas` and `mail`.
     #[serde(default)]
     sources: Option<Vec<String>>,
     /// Himalayas pages to read at most, 1 to 20 (default 8, 20 jobs a page).
@@ -111,6 +119,12 @@ impl Trouble {
             "google_refused" => (
                 format!("Google refused the token: {}", self.detail),
                 format!("Google не принял токен: {}", self.detail),
+            ),
+            "reconnect_needed" => (
+                "Nibwright lost its Upwork connection: reconnect Upwork in Nibwright; no Upwork alerts come until then"
+                    .to_owned(),
+                "Nibwright потерял подключение к Upwork: переподключите Upwork в Nibwright; до этого письма об Upwork не придут"
+                    .to_owned(),
             ),
             _ => (
                 format!("{} unreachable: {}", self.source, self.detail),
@@ -342,13 +356,17 @@ fn himalayas(
 }
 
 /// A Google access token from the stash's client and grant.
-fn google_token(https: &mut dyn Https, ctx: &Ctx<'_>) -> Result<String, Trouble> {
+fn google_token(
+    https: &mut dyn Https,
+    ctx: &Ctx<'_>,
+    source: &'static str,
+) -> Result<String, Trouble> {
     let secret = |name: &str| -> Option<Value> {
         let text = ctx.secrets.get(name)?.as_str()?;
         serde_json::from_str(text).ok()
     };
     let (Some(client), Some(grant)) = (secret(CLIENT_SECRET), secret(TOKEN_SECRET)) else {
-        return Err(Trouble::new("mail", "no_google", ""));
+        return Err(Trouble::new(source, "no_google", ""));
     };
     let client = if client["web"].is_object() {
         &client["web"]
@@ -362,7 +380,7 @@ fn google_token(https: &mut dyn Https, ctx: &Ctx<'_>) -> Result<String, Trouble>
     let key = field(client, "client_secret");
     let refresh = field(&grant, "refresh_token");
     if id.is_empty() || key.is_empty() || refresh.is_empty() {
-        return Err(Trouble::new("mail", "no_google", ""));
+        return Err(Trouble::new(source, "no_google", ""));
     }
     let body = format!(
         "client_id={}&client_secret={}&refresh_token={}&grant_type=refresh_token",
@@ -381,12 +399,12 @@ fn google_token(https: &mut dyn Https, ctx: &Ctx<'_>) -> Result<String, Trouble>
             ],
             body.as_bytes(),
         )
-        .map_err(|e| Trouble::new("mail", "unreachable", e))?;
+        .map_err(|e| Trouble::new(source, "unreachable", e))?;
     let answer: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
     if reply.status != 200 {
         let why = answer["error"].as_str().unwrap_or("no reason").to_owned();
         return Err(Trouble::new(
-            "mail",
+            source,
             "google_refused",
             format!("HTTP {} {why}", reply.status),
         ));
@@ -394,7 +412,7 @@ fn google_token(https: &mut dyn Https, ctx: &Ctx<'_>) -> Result<String, Trouble>
     answer["access_token"]
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| Trouble::new("mail", "google_refused", "no access_token"))
+        .ok_or_else(|| Trouble::new(source, "google_refused", "no access_token"))
 }
 
 /// A mail platform: its key, its source name and its sender domains.
@@ -402,6 +420,25 @@ struct MailPlatform {
     key: String,
     source: String,
     domains: Vec<String>,
+}
+
+/// The mail platforms `source` reads and its Gmail `from:` term: every mail platform for
+/// `mail`, the Upwork platform read through Nibwright for `nibwright`.
+fn mail_source(conn: &Connection, source: &str) -> Result<(Vec<MailPlatform>, String), Fail> {
+    let platforms = mail_platforms(conn)?;
+    if source == "nibwright" {
+        let upwork: Vec<MailPlatform> = platforms
+            .into_iter()
+            .filter(|p| p.key == "upwork" && p.domains.iter().any(|d| d == mail::NIBWRIGHT))
+            .collect();
+        return Ok((upwork, NIBWRIGHT_SENDER.to_owned()));
+    }
+    let domains: Vec<&str> = platforms
+        .iter()
+        .flat_map(|p| p.domains.iter().map(String::as_str))
+        .collect();
+    let from = format!("({})", domains.join(" OR "));
+    Ok((platforms, from))
 }
 
 fn mail_platforms(conn: &Connection) -> Result<Vec<MailPlatform>, Fail> {
@@ -437,42 +474,44 @@ fn mail_platforms(conn: &Connection) -> Result<Vec<MailPlatform>, Fail> {
     Ok(out)
 }
 
-/// What the mail part of a run found.
+/// What a mail source of a run found.
 #[derive(Debug, Default)]
 struct Mails {
     items: Vec<Item>,
     read: Vec<(String, usize)>,
     newest: Option<i64>,
     listed: usize,
+    more: usize,
+    unlinked: usize,
+    troubles: Vec<Trouble>,
 }
 
+/// The mails of `source` from `from` after `after` not read before, parsed by their platform.
 fn gmail(
     conn: &Connection,
     https: &mut dyn Https,
     ctx: &Ctx<'_>,
+    source: &'static str,
     platforms: &[MailPlatform],
+    from: &str,
     after: i64,
 ) -> Result<Mails, Trouble> {
-    let token = google_token(https, ctx)?;
+    let token = google_token(https, ctx, source)?;
     let bearer = format!("Bearer {token}");
     let headers = [
         ("Authorization", bearer.as_str()),
         ("Accept", "application/json"),
     ];
-    let domains: Vec<&str> = platforms
-        .iter()
-        .flat_map(|p| p.domains.iter().map(String::as_str))
-        .collect();
-    let query = format!("from:({}) after:{after}", domains.join(" OR "));
+    let query = format!("from:{from} after:{after}");
     let path = format!(
         "/gmail/v1/users/me/messages?maxResults={MAX_MAILS}&q={}",
         encode(&query)
     );
-    let fail = |e: String| Trouble::new("mail", "unreachable", e);
+    let fail = |e: String| Trouble::new(source, "unreachable", e);
     let reply = https.request("GET", GMAIL, &path, &headers).map_err(fail)?;
     if reply.status != 200 {
         return Err(Trouble::new(
-            "mail",
+            source,
             if reply.status == 401 || reply.status == 403 {
                 "google_refused"
             } else {
@@ -482,7 +521,7 @@ fn gmail(
         ));
     }
     let list: Value = serde_json::from_slice(&reply.body)
-        .map_err(|e| Trouble::new("mail", "unreachable", format!("Gmail list: {e}")))?;
+        .map_err(|e| Trouble::new(source, "unreachable", format!("Gmail list: {e}")))?;
     let ids: Vec<String> = list["messages"]
         .as_array()
         .map(|m| {
@@ -493,7 +532,6 @@ fn gmail(
         .unwrap_or_default();
     let mut out = Mails {
         listed: ids.len(),
-        newest: Some(after),
         ..Mails::default()
     };
     for id in ids {
@@ -502,7 +540,7 @@ fn gmail(
                 Ok(())
             })
             .optional()
-            .map_err(|e| Trouble::new("mail", "store", e.to_string()))?;
+            .map_err(|e| Trouble::new(source, "store", e.to_string()))?;
         if seen.is_some() {
             continue;
         }
@@ -520,10 +558,19 @@ fn gmail(
         let found = platforms
             .iter()
             .find(|p| p.domains.iter().any(|d| mail::from_domain(&m.from, d)))
-            .map(|p| mail::items(&p.key, &p.source, &m))
+            .map(|p| mail::alert(&p.key, &p.source, &m))
             .unwrap_or_default();
-        out.read.push((m.id.clone(), found.len()));
-        out.items.extend(found);
+        if found.reconnect {
+            out.troubles.push(Trouble::new(
+                "nibwright",
+                "reconnect_needed",
+                m.subject.clone(),
+            ));
+        }
+        out.more += found.more;
+        out.unlinked += found.unlinked;
+        out.read.push((m.id.clone(), found.items.len()));
+        out.items.extend(found.items);
     }
     Ok(out)
 }
@@ -543,8 +590,12 @@ pub fn fetch(
         .sources
         .clone()
         .unwrap_or_else(|| vec!["himalayas".to_owned(), "mail".to_owned()]);
-    if sources.is_empty() || sources.iter().any(|s| s != "himalayas" && s != "mail") {
-        return Err(invalid("sources are himalayas, mail or both"));
+    if sources.is_empty()
+        || sources
+            .iter()
+            .any(|s| s != "himalayas" && !MAIL_SOURCES.contains(&s.as_str()))
+    {
+        return Err(invalid("sources are himalayas, mail and nibwright"));
     }
     let max_pages = args.max_pages.unwrap_or(DEFAULT_PAGES);
     if !(1..=MAX_PAGES).contains(&max_pages) {
@@ -568,7 +619,7 @@ pub fn fetch(
         },
     };
     let mut himalayas_cursor: Option<String> = None;
-    let mut mail_done: Option<Mails> = None;
+    let mut mail_done: Vec<(&'static str, Mails)> = Vec::new();
     if let Some(https) = https.as_mut() {
         if want("himalayas") {
             let high = state(conn, "himalayas")?.and_then(|c| c.parse::<i64>().ok());
@@ -584,25 +635,29 @@ pub fn fetch(
                 Err(e) => troubles.push(Trouble::new("himalayas", "unreachable", e)),
             }
         }
-        if want("mail") {
-            let platforms = mail_platforms(conn)?;
+        for source in MAIL_SOURCES {
+            if !want(source) {
+                continue;
+            }
+            let (platforms, from) = mail_source(conn, source)?;
             if platforms.is_empty() {
-                report["mail"] = json!({"platforms": 0});
-            } else {
-                let after = state(conn, "mail")?
-                    .and_then(|c| c.parse::<i64>().ok())
-                    .map_or(ctx.now - FIRST_MAIL_SPAN, |c| c - MAIL_OVERLAP);
-                match gmail(conn, https.as_mut(), ctx, &platforms, after) {
-                    Ok(found) => {
-                        report["mail"] = json!({
-                            "listed": found.listed, "read": found.read.len(),
-                            "items": found.items.len(),
-                        });
-                        items.extend(found.items.iter().cloned());
-                        mail_done = Some(found);
-                    }
-                    Err(t) => troubles.push(t),
+                report[source] = json!({"platforms": 0});
+                continue;
+            }
+            let after = state(conn, source)?
+                .and_then(|c| c.parse::<i64>().ok())
+                .map_or(ctx.now - FIRST_MAIL_SPAN, |c| c - MAIL_OVERLAP);
+            match gmail(conn, https.as_mut(), ctx, source, &platforms, &from, after) {
+                Ok(mut found) => {
+                    report[source] = json!({
+                        "listed": found.listed, "read": found.read.len(),
+                        "items": found.items.len(),
+                    });
+                    items.extend(found.items.iter().cloned());
+                    troubles.append(&mut found.troubles);
+                    mail_done.push((source, found));
                 }
+                Err(t) => troubles.push(t),
             }
         }
     }
@@ -611,8 +666,9 @@ pub fn fetch(
     let mut duplicates = 0;
     let mut skipped = 0;
     let mut need_draft: Vec<Value> = Vec::new();
-    // A run that reached a source records the day's feed even when it found nothing new.
-    let reached = report.get("himalayas").is_some() || mail_done.is_some();
+    // A run that reached an hourly source records the day's feed even when it found nothing
+    // new; the minute poll of `nibwright` alone writes no `ingest_run` row for nothing.
+    let reached = report.get("himalayas").is_some() || mail_done.iter().any(|m| m.0 == "mail");
     let chunks: Vec<&[Item]> = if items.is_empty() && reached {
         vec![&[]]
     } else {
@@ -637,31 +693,32 @@ pub fn fetch(
             kept,
         )?;
     }
-    if want("mail") && report["mail"]["platforms"] != json!(0) {
-        if let Some(found) = &mail_done {
-            for (id, n) in &found.read {
-                conn.execute(
-                    "INSERT INTO mail_seen (id, at, items) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(id) DO NOTHING",
-                    params![id, ctx.now, i64::try_from(*n).unwrap_or(i64::MAX)],
-                )?;
-            }
+    for source in MAIL_SOURCES {
+        if !want(source) || report[source]["platforms"] == json!(0) {
+            continue;
         }
-        let cursor = mail_done
-            .as_ref()
-            .and_then(|f| f.newest)
-            .map(|n| n.to_string());
+        let found = mail_done.iter().find(|m| m.0 == source).map(|m| &m.1);
+        for (id, n) in found.iter().flat_map(|f| &f.read) {
+            conn.execute(
+                "INSERT INTO mail_seen (id, at, items) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(id) DO NOTHING",
+                params![id, ctx.now, i64::try_from(*n).unwrap_or(i64::MAX)],
+            )?;
+        }
+        let cursor = found.and_then(|f| f.newest).map(|n| n.to_string());
         record(
             conn,
             ctx,
-            "mail",
+            source,
             cursor.as_deref(),
-            trouble_of("mail").or_else(|| trouble_of("plugin")),
-            i64::try_from(mail_done.as_ref().map_or(0, |f| f.items.len())).unwrap_or(0),
+            trouble_of(source).or_else(|| trouble_of("plugin")),
+            i64::try_from(found.map_or(0, |f| f.items.len())).unwrap_or(0),
         )?;
     }
+    let more: usize = mail_done.iter().map(|m| m.1.more).sum();
+    let unlinked: usize = mail_done.iter().map(|m| m.1.unlinked).sum();
     let mut events = Vec::new();
-    if ctx.by_host && !need_draft.is_empty() {
+    if (ctx.by_host || ctx.by_owner) && !need_draft.is_empty() {
         let n = need_draft.len();
         let text = if ctx.ru {
             format!(
@@ -676,6 +733,8 @@ pub fn fetch(
     report["added"] = json!(added);
     report["duplicates"] = json!(duplicates);
     report["skipped"] = json!(skipped);
+    report["more"] = json!(more);
+    report["unlinked"] = json!(unlinked);
     report["need_draft"] = Value::Array(need_draft);
     report["troubles"] = Value::Array(troubles);
     Ok(Done {

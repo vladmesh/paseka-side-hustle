@@ -19,11 +19,10 @@ never drives a browser as the main path, and sends at most `daily_send_cap` repl
 
 ## Why these two
 
-- Upwork was the first draft-and-link choice. It is out of the MVP at the owner's request
-  (2026-12-05) and comes back later. For the record, Upwork's Acceptable Use Policy §3.5 says
-  "use a robot, spider, scraper, or similar mechanisms on our site without written permission"
-  is not allowed (Wayback copy of `upwork.com/legal`, 2026-12-03). That makes it
-  `draft_and_link` when it comes back.
+- Upwork is `draft_and_link`: its Acceptable Use Policy §3.5 says "use a robot, spider,
+  scraper, or similar mechanisms on our site without written permission" is not allowed (Wayback
+  copy of `upwork.com/legal`, 2026-12-03). Its jobs come only through Nibwright's alert mail (see
+  "Upwork through Nibwright"), and the owner applies by hand with the draft.
 - Himalayas was preferred to freelancermap for the auto-send slot:
   - Himalayas names an AI assistant acting for one person as allowed (30A), and has a public API
     and an MCP server with an apply-link tool.
@@ -48,14 +47,15 @@ this plugin's.
 
 The fetch reads the Himalayas feed `/jobs/api` itself (Terms 30A: the public API in line with its
 documentation, by cursor, once an hour) and Freelancer.com's alert mails from the owner's inbox
-(read only; §33 rules out the site and its API, not the owner's own mail). Every other platform
-is in the table for its card and its rule; none is read automatically.
+(read only; §33 rules out the site and its API, not the owner's own mail), and Upwork's jobs from
+Nibwright's alert mails (below). Every other platform is in the table for its card and its rule;
+none is read automatically.
 
 | key | mode (max) | why |
 |---|---|---|
 | himalayas | `draft_and_link` on the live store until the owner connects the Himalayas MCP, then `auto_send` (`auto_send`) | 30A, 113(a) above |
 | freelancer_com | `draft_and_link` (`draft_and_link`) | §33 above |
-| upwork | `draft_and_link` (`draft_and_link`) | AUP §3.5: no robot, spider, scraper without written permission |
+| upwork | `draft_and_link` (`draft_and_link`) | AUP §3.5: no robot, spider, scraper without written permission; jobs arrive by Nibwright mail |
 | peopleperhour | `draft_and_link` (`draft_and_link`) | acceptable use: no auto-responder, crawling or scraping |
 | truelancer | `draft_and_link` (`draft_and_link`) | 10.A: no robots interfering with the Website |
 | contra | `notify_only` (`notify_only`) | general prohibitions: no engine, tool or agent to access or search |
@@ -72,3 +72,12 @@ is in the table for its card and its rule; none is read automatically.
 
 `draft_and_link` means the assistant writes the draft and the owner applies by hand: nothing
 touches the site. Sending is `confirm_each`: every send the assistant may make is asked first.
+
+## Upwork through Nibwright
+
+Nibwright (nibwright.com) is a third party that reads Upwork through Upwork's official API and
+emails job alerts. It is connected to the owner's Upwork account with one saved search in
+«Alert only» mode (no drafts, no credits spent) and email as its only channel; its terms allow
+read-only use. The plugin reads only those mails in the owner's Gmail (`mail_from` of `upwork`
+is `nibwright.com`) and never opens Nibwright or Upwork. A gig's link is its Nibwright match page;
+the owner applies on Upwork by hand with the draft, as `draft_and_link` says.

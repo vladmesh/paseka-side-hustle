@@ -452,9 +452,11 @@
             "type": "string",
             "enum": [
               "himalayas",
-              "mail"
+              "mail",
+              "nibwright"
             ]
-          }
+          },
+          "description": "Default himalayas and mail (the hourly run). nibwright reads only the Nibwright job alerts of Upwork, for the 1-2 minute poll."
         },
         "max_pages": {
           "type": "integer",
@@ -466,7 +468,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{himalayas: {pages, jobs, kept}, mail: {listed, read, items}, added, duplicates, skipped, need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}], troubles: [{source, code, message}]}. A source that failed is a trouble (no_network, no_google, google_refused, unreachable), tried again on the next run."
+      "description": "{himalayas: {pages, jobs, kept}, mail: {listed, read, items}, nibwright: {listed, read, items}, added, duplicates, skipped, more, unlinked, need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}], troubles: [{source, code, message}]}. A mail source without a platform to read is {platforms: 0}. more counts the gigs Nibwright alerts name but do not list (And N more waiting in your dashboard), unlinked the cards without a match link; neither becomes a gig. A source that failed is a trouble (no_network, no_google, google_refused, unreachable), tried again on the next run; a Nibwright mail asking to reconnect Upwork is the trouble reconnect_needed."
     }
   },
   "side_hustle_words": {

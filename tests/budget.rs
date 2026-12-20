@@ -41,6 +41,9 @@ fn budgets_parse_into_pay_kind_and_usd_cents() {
         ),
         ("Phase 2 of 3, $1.5k", None, pay(Fixed, 150_000, 150_000)),
         ("12 screens, rate open", None, Pay::UNKNOWN),
+        ("$200 fixed", None, pay(Fixed, 20_000, 20_000)),
+        ("$20-$35/hr", None, pay(Hourly, 2_000, 3_500)),
+        ("$0 fixed", None, pay(Fixed, 0, 0)),
     ];
     for (text, eur_usd, want) in table {
         assert_eq!(budget::parse(text, *eur_usd), *want, "budget {text:?}");

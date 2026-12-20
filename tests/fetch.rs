@@ -1,6 +1,7 @@
 //! The program's own fetch on a scripted network: the Himalayas feed by cursor, the job-alert
-//! mail through a fictional Google grant, dedupe across runs, troubles instead of refusals, and
-//! the Freelancer alert and HTML parsers on fictional mail.
+//! mail through a fictional Google grant, the Nibwright minute poll, dedupe across runs and
+//! sources, troubles instead of refusals, and the Freelancer and Nibwright alert and HTML parsers
+//! on fictional mail.
 
 mod common;
 
@@ -9,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use common::{DAY, NOW, call, ok, ready, run};
+use common::{DAY, NOW, call, fresh_store, ok, ready, run, sql};
 use paseka_plugin_side_hustle::fetch::{self, FetchArgs};
 use paseka_plugin_side_hustle::mail::{self, Mail};
 use paseka_plugin_side_hustle::net::{Https, Reply};
@@ -166,23 +167,38 @@ fn fetch_now(
     broker: Option<&str>,
     by_host: bool,
 ) -> (Value, usize) {
+    let face = if by_host { "host" } else { "agent" };
+    fetch_as(dir, net, broker, face, json!({}), false)
+}
+
+/// A run of the fetch with `args` by a caller of `face` (`agent`, `client` or `host`), in Russian
+/// when `ru`.
+fn fetch_as(
+    dir: &Path,
+    net: &Rc<RefCell<Net>>,
+    broker: Option<&str>,
+    face: &str,
+    args: Value,
+    ru: bool,
+) -> (Value, usize) {
     let settings = settings();
     let secrets = secrets();
     let ctx = Ctx {
         now: NOW,
         day: DAY,
-        ru: false,
-        by_owner: false,
-        by_host,
+        ru,
+        by_owner: face == "client",
+        by_host: face == "host",
         settings: &settings,
         secrets: &secrets,
         broker,
     };
+    let args: FetchArgs = serde_json::from_value(args).expect("args");
     let mut conn = store::open(dir).expect("store opens");
     let shared = Rc::clone(net);
     let mut connect =
         move |_: &str| -> Result<Box<dyn Https>, String> { Ok(Box::new(Fake(Rc::clone(&shared)))) };
-    let done = fetch::fetch(&mut conn, &ctx, &FetchArgs::default(), &mut connect)
+    let done = fetch::fetch(&mut conn, &ctx, &args, &mut connect)
         .unwrap_or_else(|f| panic!("{}: {}", f.code, f.message));
     (done.result, done.events.len())
 }
@@ -330,8 +346,9 @@ fn the_alert_parser_keeps_each_project_with_its_own_lines() {
         subject: "s".to_owned(),
         at: 1_796_499_000,
         text: ALERT.replace("\r\n", "\n"),
+        html: String::new(),
     };
-    let items = mail::items("freelancer_com", "mail:Freelancer", &m);
+    let items = mail::alert("freelancer_com", "mail:Freelancer", &m).items;
     assert_eq!(items.len(), 2);
     assert_eq!(items[1].title, "Logo for a bakery");
     assert_eq!(items[1].budget, "€15 - €125 EUR");
@@ -340,7 +357,7 @@ fn the_alert_parser_keeps_each_project_with_its_own_lines() {
         "Logo for a bakery\nFeatured, Urgent\nBudget: €15 - €125 EUR\nSkills: Logo Design\nDescription:\nA fictional bakery needs a logo ..."
     );
     assert_eq!(items[1].extra["skills"], json!("Logo Design"));
-    assert!(mail::items("upwork", "mail:Upwork", &m).is_empty());
+    assert!(mail::alert("upwork", "mail:Upwork", &m).items.is_empty());
     assert!(mail::from_domain(&m.from, "freelancer.com"));
     assert!(!mail::from_domain("x@notfreelancer.com", "freelancer.com"));
     assert_eq!(
@@ -351,4 +368,551 @@ fn the_alert_parser_keeps_each_project_with_its_own_lines() {
         mail::base64_decode(&b64url(b"fict\xff")),
         Some(b"fict\xff".to_vec())
     );
+}
+
+/// A fictional Nibwright alert in the shape of the real one, its match links in the plain text.
+const NIB_PLAIN: &str = "3 new job matches\r\n3 matched and waiting for a draft from your \"Fict agents (alert only)\" search. Nothing is sent until you submit it on Upwork yourself.\r\n\r\nRust LLM agent for a fictional bakery\r\n$200 fixed · Fictland · search: Fict agents (alert only)\r\nMatch 0.75\r\nA fictional bakery wants an LLM agent in Rust with RAG over its recipes, answering orders by...\r\nReview and draft › https://app.nibwright.com/dashboard/matches/cfictmatch0001aaaabbbbcc\r\n\r\nPython chatbot with LangGraph\r\n$20-$35/hr · Imaginaria · search: Fict agents (alert only)\r\nMatch 0.62\r\nA fictional shop needs a Python chatbot built on LangGraph for its catalog questions and...\r\nReview and draft › https://app.nibwright.com/dashboard/matches/cfictmatch0002aaaabbbbcc\r\n\r\nUnpaid logo idea\r\n$0 fixed · Fictland · search: Fict agents (alert only)\r\nMatch 0.51\r\nIdeas for a fictional logo...\r\nReview and draft ›\r\n\r\nAnd 4 more waiting in your dashboard.\r\n\r\nReview the matches\r\nhttps://app.nibwright.com/dashboard/matches\r\n";
+
+/// The same alert as HTML: the match links only in the hrefs.
+const NIB_HTML: &str = "<html><head><style>p{margin:0}</style></head><body><h1>3 new job matches</h1><p>3 matched and waiting for a draft from your &quot;Fict agents (alert only)&quot; search. Nothing is sent until you submit it on Upwork yourself.</p><div><p><a href=\"https://app.nibwright.com/dashboard/matches/cfictmatch0001aaaabbbbcc?utm_source=email\">Rust LLM agent for a fictional bakery</a></p><p>$200 fixed &middot; Fictland &middot; search: Fict agents (alert only)</p><p>Match 0.75</p><p>A fictional bakery wants an LLM agent in Rust with RAG over its recipes, answering orders by...</p><p><a class=\"btn\" href=\"https://app.nibwright.com/dashboard/matches/cfictmatch0001aaaabbbbcc\">Review and draft &rsaquo;</a></p></div><div><p><a href=\"https://app.nibwright.com/dashboard/matches/cfictmatch0002aaaabbbbcc\">Python chatbot with LangGraph</a></p><p>$20-$35/hr &middot; Imaginaria &middot; search: Fict agents (alert only)</p><p>Match 0.62</p><p>A fictional shop needs a Python chatbot built on LangGraph for its catalog questions and...</p><p><a href=\"https://app.nibwright.com/dashboard/matches/cfictmatch0002aaaabbbbcc\">Review and draft &rsaquo;</a></p></div><div><p>Unpaid logo idea</p><p>$0 fixed &middot; Fictland &middot; search: Fict agents (alert only)</p><p>Match 0.51</p><p>Ideas for a fictional logo...</p><p>Review and draft &rsaquo;</p></div><p>And 4 more waiting in your dashboard.</p><p><a href=\"https://app.nibwright.com/dashboard/matches\">Review the matches</a></p></body></html>";
+
+/// A Gmail `format=full` message of `from` and `subject` with a plain and an HTML part.
+fn message(id: &str, from: &str, subject: &str, plain: Option<&str>, html: Option<&str>) -> Value {
+    let mut parts = Vec::new();
+    if let Some(p) = plain {
+        parts.push(json!({"mimeType": "text/plain", "body": {"data": b64url(p.as_bytes())}}));
+    }
+    if let Some(h) = html {
+        parts.push(json!({"mimeType": "text/html", "body": {"data": b64url(h.as_bytes())}}));
+    }
+    json!({
+        "id": id, "internalDate": "1796499000000",
+        "payload": {
+            "mimeType": "multipart/alternative",
+            "headers": [{"name": "From", "value": from}, {"name": "Subject", "value": subject}],
+            "parts": parts,
+        }
+    })
+}
+
+const NIB_FROM: &str = "Nibwright <no-reply@nibwright.com>";
+
+fn nib_mail(subject: &str, plain: Option<&str>, html: Option<&str>) -> Mail {
+    mail::mail(&message("n-1", NIB_FROM, subject, plain, html)).expect("a mail")
+}
+
+/// A scripted network whose Gmail list answers `mails` (id and message) in order.
+fn mail_net(mails: &[(&str, Value)]) -> Rc<RefCell<Net>> {
+    let mut n = Net::default();
+    n.routes.insert(
+        format!("{} /token", fetch::GOOGLE_TOKEN),
+        (200, json!({"access_token": "at-fict", "expires_in": 3599})),
+    );
+    let ids: Vec<Value> = mails.iter().map(|(id, _)| json!({"id": id})).collect();
+    n.routes.insert(
+        format!("{} /gmail/v1/users/me/messages?maxResults=30", fetch::GMAIL),
+        (200, json!({ "messages": ids })),
+    );
+    for (id, m) in mails {
+        n.routes.insert(
+            format!(
+                "{} /gmail/v1/users/me/messages/{id}?format=full",
+                fetch::GMAIL
+            ),
+            (200, m.clone()),
+        );
+    }
+    Rc::new(RefCell::new(n))
+}
+
+fn nibwright_only() -> Value {
+    json!({"sources": ["nibwright"]})
+}
+
+fn count(dir: &Path, query: &str) -> i64 {
+    store::open(dir)
+        .expect("store opens")
+        .query_row(query, [], |r| r.get(0))
+        .expect("count")
+}
+
+fn fetch_row(dir: &Path, source: &str) -> Option<(Option<String>, Option<i64>, Option<i64>)> {
+    store::open(dir)
+        .expect("store opens")
+        .query_row(
+            "SELECT cursor, tried_at, ok_at FROM fetch_state WHERE source = ?1",
+            [source],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()
+}
+
+#[test]
+fn a_nibwright_alert_gives_the_same_upwork_items_from_either_part() {
+    let without_links = NIB_PLAIN.replace(
+        " https://app.nibwright.com/dashboard/matches/cfictmatch0001aaaabbbbcc",
+        "",
+    );
+    let without_links = without_links.replace(
+        " https://app.nibwright.com/dashboard/matches/cfictmatch0002aaaabbbbcc",
+        "",
+    );
+    let subject = "3 new job matches";
+    let mails = [
+        nib_mail(subject, Some(NIB_PLAIN), None),
+        nib_mail(subject, None, Some(NIB_HTML)),
+        nib_mail(subject, Some(&without_links), Some(NIB_HTML)),
+    ];
+    let alerts: Vec<mail::Alert> = mails
+        .iter()
+        .map(|m| mail::alert("upwork", "mail:Upwork", m))
+        .collect();
+    let first = &alerts[0];
+    assert_eq!(
+        first.items.len(),
+        2,
+        "the card without a match link is not taken"
+    );
+    assert_eq!((first.more, first.unlinked, first.reconnect), (4, 1, false));
+    let item = &first.items[1];
+    assert_eq!(item.source, "mail:Upwork");
+    assert_eq!(item.id, "cfictmatch0002aaaabbbbcc");
+    assert_eq!(
+        item.url,
+        "https://app.nibwright.com/dashboard/matches/cfictmatch0002aaaabbbbcc"
+    );
+    assert_eq!(item.title, "Python chatbot with LangGraph");
+    assert_eq!(item.budget, "$20-$35/hr");
+    assert_eq!(
+        item.text,
+        "$20-$35/hr · Imaginaria · search: Fict agents (alert only)\nMatch 0.62\nA fictional shop needs a Python chatbot built on LangGraph for its catalog questions and..."
+    );
+    assert_eq!(item.extra["mail_id"], json!("n-1"));
+    assert_eq!(item.extra["country"], json!("Imaginaria"));
+    assert_eq!(first.items[0].budget, "$200 fixed");
+    for other in &alerts[1..] {
+        let shape = |a: &mail::Alert| {
+            a.items
+                .iter()
+                .map(|i| {
+                    (
+                        i.id.clone(),
+                        i.url.clone(),
+                        i.title.clone(),
+                        i.budget.clone(),
+                        i.text.clone(),
+                        Value::Object(i.extra.clone()),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shape(other), shape(first));
+        assert_eq!((other.more, other.unlinked), (4, 1));
+    }
+    let elsewhere = mail::mail(&message(
+        "n-1",
+        "Fict <alerts@nibwright.example>",
+        subject,
+        Some(NIB_PLAIN),
+        None,
+    ))
+    .expect("a mail");
+    assert!(
+        mail::alert("upwork", "mail:Upwork", &elsewhere)
+            .items
+            .is_empty(),
+        "only a mail from nibwright.com is parsed"
+    );
+}
+
+#[test]
+fn nibwright_test_and_account_mails_give_no_gigs_and_drafts_parse_their_cards() {
+    for subject in [
+        "Test: 3 new job matches",
+        "Nibwright: out of credits",
+        "Nibwright: Upwork reconnect needed",
+    ] {
+        let alert = mail::alert(
+            "upwork",
+            "mail:Upwork",
+            &nib_mail(subject, Some(NIB_PLAIN), None),
+        );
+        assert!(alert.items.is_empty(), "{subject}");
+        assert_eq!(alert.reconnect, subject.contains("reconnect"), "{subject}");
+    }
+    let draft = mail::alert(
+        "upwork",
+        "mail:Upwork",
+        &nib_mail(
+            "Draft ready: Rust LLM agent for a fictional bakery",
+            Some(NIB_PLAIN),
+            None,
+        ),
+    );
+    assert_eq!(draft.items.len(), 2);
+    for subject in [
+        "2 proposal drafts ready to review",
+        "3 Upwork updates: 2 drafts ready, 1 new matches",
+    ] {
+        let alert = mail::alert(
+            "upwork",
+            "mail:Upwork",
+            &nib_mail(
+                subject,
+                Some("Your drafts are ready.\nOpen Nibwright"),
+                None,
+            ),
+        );
+        assert!(alert.items.is_empty(), "{subject}");
+        assert!(!alert.reconnect);
+    }
+
+    let card = |n: usize| {
+        format!(
+            "Fict gig {n}\n$100 fixed · Fictland · search: Fict\nMatch 0.60\nA fictional gig...\nReview and draft › https://app.nibwright.com/dashboard/matches/cfictmany{n:02}\n\n"
+        )
+    };
+    let many: String = (1..=8).map(card).collect();
+    let alert = mail::alert(
+        "upwork",
+        "mail:Upwork",
+        &nib_mail("8 new job matches", Some(&many), None),
+    );
+    assert_eq!(alert.items.len(), 6, "a mail gives at most six gigs");
+    assert_eq!(alert.items[5].id, "cfictmany06");
+    assert_eq!(alert.more, 2);
+}
+
+#[test]
+fn the_nibwright_migration_reads_upwork_alerts_and_keeps_every_fetch_row() {
+    let package = fresh_store("v2-package");
+    std::fs::create_dir_all(package.join("schema")).expect("schema dir");
+    for name in ["0001-init.sql", "0002-cards-fetch.sql"] {
+        std::fs::copy(
+            common::package().join("schema").join(name),
+            package.join("schema").join(name),
+        )
+        .expect("migration copies");
+    }
+    let at_two = |name: &str| {
+        let dir = fresh_store(name);
+        let mut conn = store::open(&dir).expect("store opens");
+        assert_eq!(store::migrate(&mut conn, &package), Ok((0, 2)));
+        conn.execute_batch(
+            "INSERT INTO fetch_state (source, cursor, tried_at, ok_at, trouble, added)
+             VALUES ('mail', '1796400000', 1796400100, 1796400050, 'unreachable: fict', 3)",
+        )
+        .expect("mail row");
+        dir
+    };
+    let mail_row = |dir: &Path| -> Value {
+        store::open(dir)
+            .expect("store opens")
+            .query_row(
+                "SELECT cursor, tried_at, ok_at, trouble, added FROM fetch_state WHERE source = 'mail'",
+                [],
+                |r| {
+                    Ok(json!([
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(4)?
+                    ]))
+                },
+            )
+            .expect("mail row")
+    };
+    let upwork = |dir: &Path| -> String {
+        store::open(dir)
+            .expect("store opens")
+            .query_row(
+                "SELECT mail_from FROM platform WHERE key = 'upwork'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("upwork")
+    };
+
+    let dir = at_two("migrate-v2");
+    let before = mail_row(&dir);
+    let mut conn = store::open(&dir).expect("store opens");
+    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 3)));
+    conn.execute_batch("INSERT INTO fetch_state (source, cursor) VALUES ('nibwright', '1')")
+        .expect("the nibwright row is admitted");
+    drop(conn);
+    assert_eq!(upwork(&dir), "nibwright.com");
+    assert_eq!(mail_row(&dir), before);
+    assert_eq!(
+        count(
+            &dir,
+            "SELECT count(*) FROM platform WHERE mail_from = 'nibwright.com'"
+        ),
+        1,
+        "only upwork reads Nibwright"
+    );
+
+    let owned = at_two("migrate-v2-owned");
+    sql(
+        &owned,
+        "UPDATE platform SET mail_from = 'alerts.example' WHERE key = 'upwork'",
+    );
+    let mut conn = store::open(&owned).expect("store opens");
+    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 3)));
+    drop(conn);
+    assert_eq!(
+        upwork(&owned),
+        "alerts.example",
+        "an owner-set sender is kept"
+    );
+    for d in [dir, owned, package] {
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[test]
+fn the_client_poll_reads_only_nibwright_mail_and_wakes_the_assistant_once() {
+    let dir = ready("fetch-nibwright");
+    sql(
+        &dir,
+        "INSERT INTO fetch_state (source, cursor, tried_at, ok_at, trouble, added)
+         VALUES ('mail', '1796400000', 1796400100, 1796400100, '', 3)",
+    );
+    let mail_before = fetch_row(&dir, "mail");
+    let first = message(
+        "n-1",
+        NIB_FROM,
+        "3 new job matches",
+        Some(NIB_PLAIN),
+        Some(NIB_HTML),
+    );
+    let net = mail_net(&[("n-1", first.clone())]);
+    let (out, events) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["troubles"], json!([]), "{out}");
+    assert_eq!(
+        out["nibwright"],
+        json!({"listed": 1, "read": 1, "items": 2})
+    );
+    assert!(
+        out.get("mail").is_none() && out.get("himalayas").is_none(),
+        "{out}"
+    );
+    assert_eq!(
+        (
+            out["added"].clone(),
+            out["more"].clone(),
+            out["unlinked"].clone()
+        ),
+        (json!(2), json!(4), json!(1))
+    );
+    assert_eq!(out["need_draft"].as_array().map(Vec::len), Some(2), "{out}");
+    assert_eq!(events, 1, "the owner's client run wakes the assistant once");
+    let query = fetch::encode(&format!(
+        "from:no-reply@nibwright.com after:{}",
+        NOW - 2 * 86_400
+    ));
+    assert!(
+        net.borrow()
+            .log
+            .iter()
+            .any(|l| l.ends_with(&format!("&q={query}"))),
+        "{:?}",
+        net.borrow().log
+    );
+    assert_eq!(
+        count(&dir, "SELECT count(*) FROM gig WHERE platform = 'upwork'"),
+        2
+    );
+    assert_eq!(
+        fetch_row(&dir, "mail"),
+        mail_before,
+        "the hourly mail row is untouched"
+    );
+    assert_eq!(
+        fetch_row(&dir, "nibwright"),
+        Some((Some("1796499000".to_owned()), Some(NOW), Some(NOW)))
+    );
+
+    net.borrow_mut().log.clear();
+    let (out, events) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    let query = fetch::encode(&format!(
+        "from:no-reply@nibwright.com after:{}",
+        1_796_499_000 - 3_600
+    ));
+    assert_eq!(
+        net.borrow().log,
+        [
+            format!("POST {} /token", fetch::GOOGLE_TOKEN),
+            format!(
+                "GET {} /gmail/v1/users/me/messages?maxResults=30&q={query}",
+                fetch::GMAIL
+            ),
+        ],
+        "nothing new costs one token refresh and one list"
+    );
+    assert_eq!((out["added"].clone(), events), (json!(0), 0), "{out}");
+    assert_eq!(
+        count(&dir, "SELECT count(*) FROM gig WHERE platform = 'upwork'"),
+        2
+    );
+    assert_eq!(fetch_row(&dir, "mail"), mail_before);
+
+    let repeat = NIB_PLAIN
+        .replace(
+            "Python chatbot with LangGraph",
+            "Agentic evals harness in Rust",
+        )
+        .replace("cfictmatch0002", "cfictmatch0003");
+    let second = message("n-2", NIB_FROM, "3 new job matches", Some(&repeat), None);
+    let net = mail_net(&[("n-2", second), ("n-1", first)]);
+    let (out, events) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "agent",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["nibwright"]["read"], json!(1), "{out}");
+    assert_eq!(
+        (out["added"].clone(), out["duplicates"].clone()),
+        (json!(1), json!(1)),
+        "a match in two mails is one gig"
+    );
+    assert_eq!(out["need_draft"].as_array().map(Vec::len), Some(1), "{out}");
+    assert_eq!(events, 0, "an agent's run wakes nobody");
+
+    net.borrow_mut().log.clear();
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "host",
+        json!({"sources": ["mail"]}),
+        false,
+    );
+    assert_eq!(
+        out["mail"]["read"],
+        json!(0),
+        "a mail the poll read is not read again: {out}"
+    );
+    let mail_query = fetch::encode("from:(freelancer.com OR nibwright.com)");
+    assert!(
+        net.borrow().log.iter().any(|l| l.contains(&mail_query)),
+        "{:?}",
+        net.borrow().log
+    );
+    assert!(
+        !net.borrow().log.iter().any(|l| l.contains("?format=full")),
+        "{:?}",
+        net.borrow().log
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_poll_skips_mail_the_hourly_run_read_and_names_a_lost_upwork_connection() {
+    let dir = ready("fetch-nibwright-hourly");
+    let alert = message("n-1", NIB_FROM, "3 new job matches", Some(NIB_PLAIN), None);
+    let net = mail_net(&[("n-1", alert.clone())]);
+    let (out, events) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "host",
+        json!({"sources": ["mail"]}),
+        false,
+    );
+    assert_eq!((out["added"].clone(), events), (json!(2), 1), "{out}");
+    assert_eq!(fetch_row(&dir, "nibwright"), None);
+
+    net.borrow_mut().log.clear();
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["nibwright"]["read"], json!(0), "{out}");
+    assert_eq!(net.borrow().log.len(), 2, "{:?}", net.borrow().log);
+
+    sql(&dir, "DELETE FROM mail_seen");
+    let (out, events) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(
+        (
+            out["nibwright"]["read"].clone(),
+            out["added"].clone(),
+            out["duplicates"].clone()
+        ),
+        (json!(1), json!(0), json!(2)),
+        "a mail read twice gives no second gig"
+    );
+    assert_eq!(events, 0);
+
+    let lost = message(
+        "n-9",
+        NIB_FROM,
+        "Nibwright: Upwork reconnect needed",
+        Some("Reconnect your Upwork account in Nibwright."),
+        None,
+    );
+    let net = mail_net(&[("n-9", lost)]);
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        true,
+    );
+    assert_eq!(out["added"], json!(0));
+    assert_eq!(out["troubles"][0]["source"], json!("nibwright"), "{out}");
+    assert_eq!(out["troubles"][0]["code"], json!("reconnect_needed"));
+    assert!(
+        out["troubles"][0]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("переподключите Upwork")),
+        "{out}"
+    );
+
+    sql(
+        &dir,
+        "UPDATE platform SET mail_from = '' WHERE key = 'upwork'",
+    );
+    net.borrow_mut().log.clear();
+    let (out, events) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["nibwright"], json!({"platforms": 0}), "{out}");
+    assert_eq!(events, 0);
+    assert!(net.borrow().log.is_empty(), "{:?}", net.borrow().log);
+    let _ = std::fs::remove_dir_all(&dir);
 }
