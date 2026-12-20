@@ -32,6 +32,9 @@ owner what a tool answered; never compute a score, a rank or a state yourself.
 - `side_hustle_fetch {sources?, max_pages?}`: fetch now (the host does it every hour; a caller
   on the owner's host polls `sources: ["nibwright"]`, the Upwork alerts, every 1-2 minutes).
   Answers the counts, `need_draft` and `troubles` (a source that failed, in the owner's words).
+  An Upwork gig's link is its job on upwork.com; a gig links to its Nibwright match page only
+  while the owner's Nibwright session is missing. Only the owner's client seeds that session
+  (`side_hustle_nibwright_session`); you never see or ask for its token.
 - `side_hustle_profiles {archived?, put?, remove?}`: the platform cards, urgent first; the
   archive with `archived: true`.
 - `side_hustle_words {keywords?, ban?, unban?, places?, unplace?}`: keywords with weights,
@@ -57,7 +60,8 @@ wakes you with one notify that lists the best of them, a line each, best first:
 - On `+N more`, open `side_hustle_feed {state: "scored"}` and judge the rest the same way.
 
 Tell the owner about a `troubles` entry only when it repeats (a source down for hours), with its
-message as given.
+message as given. A `nibwright_session` trouble you tell at once: the owner signs in to Nibwright
+again and re-seeds the session from that browser; until then Upwork gigs link to Nibwright.
 
 Once a day, after the ECB publishes (about 16:00 CET), keep the EUR->USD rate current: read the
 owner's finances (`finances_rate {}` lists the stored rates; when today's USD rate is missing,

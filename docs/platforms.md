@@ -78,6 +78,11 @@ touches the site. Sending is `confirm_each`: every send the assistant may make i
 Nibwright (nibwright.com) is a third party that reads Upwork through Upwork's official API and
 emails job alerts. It is connected to the owner's Upwork account with one saved search in
 «Alert only» mode (no drafts, no credits spent) and email as its only channel; its terms allow
-read-only use. The plugin reads only those mails in the owner's Gmail (`mail_from` of `upwork`
-is `nibwright.com`) and never opens Nibwright or Upwork. A gig's link is its Nibwright match page;
-the owner applies on Upwork by hand with the draft, as `draft_and_link` says.
+read-only use. The plugin reads those mails in the owner's Gmail (`mail_from` of `upwork` is
+`nibwright.com`). The mails carry no Upwork link, so for each new gig the plugin opens the owner's
+own Nibwright match page with the owner's Nibwright session (one GET of the dashboard, no
+redirect followed) and takes the job's upwork.com link from it. It never opens Upwork or any
+Upwork page (AUP 3.5), and Nibwright's terms (/legal/terms section 5) forbid only fake proposals,
+breaking Upwork's terms, and reverse-engineering or reselling the service. A gig's link is its
+upwork.com job, or its Nibwright match page when no session is stored or the page gives no job
+link; the owner applies on Upwork by hand with the draft, as `draft_and_link` says.

@@ -5,10 +5,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::wire::EventOut;
-use crate::{feed, fetch, flow, ingest, platforms, profiles, rate, store, words};
+use crate::{feed, fetch, flow, ingest, nibwright, platforms, profiles, rate, store, words};
 
 /// The tools of `package/plugin.toml`.
-pub const TOOLS: [&str; 12] = [
+pub const TOOLS: [&str; 13] = [
     "side_hustle_ingest",
     "side_hustle_draft",
     "side_hustle_outbox",
@@ -21,6 +21,7 @@ pub const TOOLS: [&str; 12] = [
     "side_hustle_fetch",
     "side_hustle_words",
     "side_hustle_rate",
+    "side_hustle_nibwright_session",
 ];
 
 /// A refusal: its C12 `RefusalCode` and one line for the reader.
@@ -208,6 +209,9 @@ pub fn call(
         "side_hustle_fetch" => fetch::fetch(conn, ctx, &parse(args)?, &mut fetch::broker),
         "side_hustle_words" => words::words(conn, &parse(args)?).map(Done::only),
         "side_hustle_rate" => rate::rate(conn, ctx, &parse(args)?).map(Done::only),
+        "side_hustle_nibwright_session" => {
+            nibwright::session(conn, ctx.now, &parse(args)?).map(Done::only)
+        }
         other => Err(internal(format!("{other} is in TOOLS without a handler"))),
     }
 }

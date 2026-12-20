@@ -13,6 +13,9 @@
 //!   Nibwright's sender alone: a cheap source an external caller polls every 1-2 minutes over the
 //!   host's client socket. Its run with nothing new is one token refresh and one list.
 //!
+//! A new Nibwright gig of `mail` or `nibwright` links to its job on upwork.com when the owner's
+//! Nibwright session is stored (`crate::nibwright`), else to its Nibwright match.
+//!
 //! The host runs `himalayas` and `mail` every hour (`[[schedule]]`); a run of the host or the
 //! owner's client that adds gigs at or above `min_score` wakes the assistant with one `notify`
 //! listing the best of them. A source that fails is recorded and tried again on the next run; the
@@ -25,6 +28,7 @@ use serde_json::{Map, Value, json};
 use crate::ingest::{self, Item, MAX_ITEMS, Qualified};
 use crate::mail;
 use crate::net::{self, Https};
+use crate::nibwright;
 use crate::tools::{Ctx, Done, Fail, internal, invalid};
 use crate::wire::{EventOut, NOTIFY_MAX};
 use crate::words;
@@ -131,6 +135,12 @@ impl Trouble {
                 "Nibwright lost its Upwork connection: reconnect Upwork in Nibwright; no Upwork alerts come until then"
                     .to_owned(),
                 "Nibwright потерял подключение к Upwork: переподключите Upwork в Nibwright; до этого письма об Upwork не придут"
+                    .to_owned(),
+            ),
+            "nibwright_session" => (
+                "the Nibwright session ended: sign in to Nibwright again and re-seed the session; until then Upwork gigs link to Nibwright. No money is involved and nothing was sent"
+                    .to_owned(),
+                "сессия Nibwright закончилась: войдите в Nibwright заново и снова передайте сессию плагину; до этого заказы Upwork ведут на Nibwright. Деньги не затронуты, ничего не отправлено"
                     .to_owned(),
             ),
             _ => (
@@ -736,6 +746,9 @@ pub fn fetch(
                 }
                 Err(t) => troubles.push(t),
             }
+        }
+        if nibwright::resolve(conn, https.as_mut(), ctx.now, &mut items)? {
+            troubles.push(Trouble::new("nibwright", "nibwright_session", ""));
         }
     }
     ingest::check_items(&items)?;
