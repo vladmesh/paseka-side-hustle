@@ -2,12 +2,13 @@
 # it is written in the strict TOML subset of Paseka (ADR-0119): `<key>_en` and `<key>_ru` are one
 # text per language. The plugin name uses an underscore, not a hyphen: the host asks every
 # plugin for its open questions with the tool `<name>_waiting`, and a tool name allows no hyphen.
-# Status: 0.3.1 (the platform cards as the dashboard's cards grid in a sub-tab of their own, C12
+# Status: 0.3.2 (the platform cards as the dashboard's cards grid in a sub-tab of their own, C12
 # 1.1.0; its own fetch from Himalayas and job-alert mail, Upwork jobs from the Nibwright alert mail
-# with a 1-2 minute poll by an external caller over the client socket, banned words for drafts,
-# the stored EUR->USD rate; twelve tools). See docs/spec.md.
+# with a 1-2 minute poll by an external caller over the client socket, each new one linked to its
+# upwork.com job through the owner's Nibwright session, banned words for drafts, the stored
+# EUR->USD rate; thirteen tools). See docs/spec.md.
 name = "side_hustle"
-version = "0.3.1"
+version = "0.3.2"
 contract = "1.1.0"
 class = "product"
 default_enabled = false
@@ -20,12 +21,18 @@ evals = "evals"
 
 # The program fetches gigs itself through the host's broker: the public Himalayas feed (Terms
 # 30A: public API and a personal agent allowed) and the owner's job-alert mail through the
-# built-in Google connector, read only (the token refresh and the Gmail API). It reads no file
-# outside its package and store; the assistant writes drafts and sends replies with its own
+# built-in Google connector, read only (the token refresh and the Gmail API), and the owner's
+# Nibwright match page of each new Upwork gig with the owner's Nibwright session, for the gig's
+# upwork.com link (never Upwork itself). It reads no file outside its package and store; the assistant writes drafts and sends replies with its own
 # tools, and the program keeps the state, the scores, the platform rules, the cards and the
 # questions.
 [rights]
-network = ["himalayas.app:443", "oauth2.googleapis.com:443", "gmail.googleapis.com:443"]
+network = [
+    "himalayas.app:443",
+    "oauth2.googleapis.com:443",
+    "gmail.googleapis.com:443",
+    "app.nibwright.com:443",
+]
 archive = []
 garden = []
 hive = false
@@ -137,7 +144,7 @@ output = "schema/tools.json#/side_hustle_profiles/output"
 name = "side_hustle_fetch"
 kind = "write"
 faces = ["agent", "client"]
-description_en = "Fetch new gigs now: the Himalayas feed (contract and part-time jobs since the last run, by cursor) and the job-alert mails of the platforms that have a mail parser (Freelancer.com, Upwork through the Nibwright alerts), each gig with its original text, then score them as ingest does. The host runs it every hour; sources [\"nibwright\"] reads only the Nibwright alerts, which a caller on the owner's host polls every 1-2 minutes. Call it only when the owner asks. Answers the counts, the gigs that need a draft and the troubles of a source that failed."
+description_en = "Fetch new gigs now: the Himalayas feed (contract and part-time jobs since the last run, by cursor) and the job-alert mails of the platforms that have a mail parser (Freelancer.com, Upwork through the Nibwright alerts), each gig with its original text, then score them as ingest does. The host runs it every hour; sources [\"nibwright\"] reads only the Nibwright alerts, which a caller on the owner's host polls every 1-2 minutes. A new Upwork gig links to its job on upwork.com while the owner's Nibwright session is stored, else to its Nibwright match. Call it only when the owner asks. Answers the counts, the gigs that need a draft and the troubles of a source that failed."
 description_ru = "Забрать новые заказы сейчас: лента Himalayas (контракт и частичная занятость с прошлого запуска, по курсору) и письма-подборки площадок с разбором (Freelancer.com, Upwork через письма Nibwright), у каждого заказа оригинальный текст; затем оценка, как в ingest. Хост делает это каждый час; источник nibwright (только письма Nibwright) опрашивается каждые 1-2 минуты."
 input = "schema/tools.json#/side_hustle_fetch/input"
 output = "schema/tools.json#/side_hustle_fetch/output"
@@ -159,6 +166,16 @@ description_en = "The EUR->USD rate the feed converts EUR budgets by: store the 
 description_ru = "Курс EUR→USD для бюджетов в евро: сохранить курс ЕЦБ на день (USD за 1 EUR) из финансов владельца (finances_rate, USD, ECB) или прочитать последний. Курс не выдумывать."
 input = "schema/tools.json#/side_hustle_rate/input"
 output = "schema/tools.json#/side_hustle_rate/output"
+
+# Only the owner's client seeds the session: the token is a login, so the assistant never sees it.
+[[tool]]
+name = "side_hustle_nibwright_session"
+kind = "write"
+faces = ["client"]
+description_en = "Store the owner's Nibwright session (the value of the cookie __Secure-authjs.session-token from a browser logged in to Nibwright), replacing the stored one; an empty token clears it. With it the fetch opens the Nibwright match page of each new Upwork gig and links the gig to its job on upwork.com. Answers only whether a session is stored, never the token."
+description_ru = "Сохранить сессию Nibwright владельца (значение cookie __Secure-authjs.session-token из браузера, где выполнен вход в Nibwright) вместо прежней; пустой токен её удаляет. С ней сбор открывает страницу совпадения Nibwright для каждого нового заказа Upwork и ставит ссылку на заказ на upwork.com. Отвечает только, сохранена ли сессия, токен не показывает."
+input = "schema/tools.json#/side_hustle_nibwright_session/input"
+output = "schema/tools.json#/side_hustle_nibwright_session/output"
 
 [[setting]]
 key = "rate_usd_h"

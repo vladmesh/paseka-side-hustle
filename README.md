@@ -10,14 +10,15 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.3.1.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
-Paseka whose host speaks 1.1.0. Twelve
+Status: **0.3.2.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
+Paseka whose host speaks 1.1.0. Thirteen
 tools: the feed (ingest, draft, outbox, mark, feed, day, waiting), the platform rules, the
 owner's **platform cards** (status, profile, checks, blockers with due dates, rating, link;
 urgent first, refusals in an archive), the program's **own fetch** every hour (the Himalayas
 feed by cursor and the Freelancer.com and Nibwright (Upwork) alert mails, each gig with its
 original text), a cheap **Nibwright source** for a 1-2 minute poll of Upwork alerts, the word
-lists (keywords, banned words a draft may not hold, places) and the EUR->USD rate. The spec is
+lists (keywords, banned words a draft may not hold, places), the EUR->USD rate and the owner's
+Nibwright session that links Upwork gigs straight to upwork.com. The spec is
 [docs/spec.md](docs/spec.md).
 
 | Platform | Mode | Why |
@@ -37,6 +38,22 @@ socket `plugins.sock` the line
 
 A run with nothing new is one Google token refresh and one Gmail list. A run that adds gigs at or
 above `min_score` wakes the assistant with one notify that lists the best of them.
+
+Nibwright's mails link only to Nibwright's match pages. To link each new Upwork gig straight to its
+job on upwork.com, the plugin opens the owner's match page with the owner's Nibwright session
+(never Upwork itself). The owner's host seeds that session once: copy the value of the cookie
+`__Secure-authjs.session-token` from a browser logged in to app.nibwright.com and send on
+`plugins.sock` the line
+
+```json
+{"op":"call","plugin":"side_hustle","tool":"side_hustle_nibwright_session","args":{"token":"<cookie value>"}}
+```
+
+The tool is on the `client` face only, so the assistant never sees the token, and it answers only
+`{"saved": true}`. Each page Nibwright serves rolls the session, and the plugin keeps the newest.
+When Nibwright signs the session out, the plugin clears it, the fetch names the trouble
+`nibwright_session`, and the gigs link to Nibwright until the session is seeded again;
+`{"token": ""}` clears it by hand.
 
 [docs/platforms.md](docs/platforms.md) has the clauses, and
 [docs/plugin-dx-notes.md](docs/plugin-dx-notes.md) records what building a Paseka plugin outside
@@ -84,7 +101,7 @@ On the Paseka host (x86_64 Linux):
 ```sh
 gh run download <run-id> --repo vladmesh/paseka-side-hustle --name side_hustle-package
 sha256sum -c SHA256SUMS
-paseka plugin install side_hustle-0.3.1.tar.gz
+paseka plugin install side_hustle-0.3.2.tar.gz
 paseka plugin enable side_hustle
 ```
 

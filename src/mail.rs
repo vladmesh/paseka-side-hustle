@@ -304,7 +304,7 @@ pub fn freelancer(source: &str, mail: &Mail) -> Vec<Item> {
 /// The sender domain of Nibwright's job alerts.
 pub const NIBWRIGHT: &str = "nibwright.com";
 /// The link of a Nibwright match, before its id.
-const NIBWRIGHT_MATCH: &str = "https://app.nibwright.com/dashboard/matches/";
+pub const NIBWRIGHT_MATCH: &str = "https://app.nibwright.com/dashboard/matches/";
 /// The cards one Nibwright mail lists at most.
 const NIBWRIGHT_CARDS: usize = 6;
 

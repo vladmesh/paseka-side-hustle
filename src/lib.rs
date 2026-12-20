@@ -1,5 +1,5 @@
 //! The program of the personal Paseka plugin `side_hustle`: one C12 `Request` in, one
-//! `Response` out: `migrate`, `seed` and the twelve tools of the manifest (docs/spec.md).
+//! `Response` out: `migrate`, `seed` and the thirteen tools of the manifest (docs/spec.md).
 //!
 //! The C12 wire types are written here by hand: Paseka's `paseka-contracts` crate is not
 //! published, so a plugin outside the Paseka repository cannot depend on its generated types
@@ -14,6 +14,7 @@ pub mod gig;
 pub mod ingest;
 pub mod mail;
 pub mod net;
+pub mod nibwright;
 pub mod platforms;
 pub mod profiles;
 pub mod rate;

@@ -468,7 +468,7 @@
     },
     "output": {
       "type": "object",
-      "description": "{himalayas: {pages, jobs, kept}, mail: {listed, read, items}, nibwright: {listed, read, items}, added, duplicates, skipped, more, unlinked, need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}], troubles: [{source, code, message}]}. A mail source without a platform to read is {platforms: 0}. more counts the gigs Nibwright alerts name but do not list (And N more waiting in your dashboard), unlinked the cards without a match link; neither becomes a gig. A source that failed is a trouble (no_network, no_google, google_refused, unreachable), tried again on the next run; a Nibwright mail asking to reconnect Upwork is the trouble reconnect_needed."
+      "description": "{himalayas: {pages, jobs, kept}, mail: {listed, read, items}, nibwright: {listed, read, items}, added, duplicates, skipped, more, unlinked, need_draft: [{gig_id, platform, title, url, score, score_reasons, mode}], troubles: [{source, code, message}]}. A mail source without a platform to read is {platforms: 0}. more counts the gigs Nibwright alerts name but do not list (And N more waiting in your dashboard), unlinked the cards without a match link; neither becomes a gig. A source that failed is a trouble (no_network, no_google, google_refused, unreachable), tried again on the next run; a Nibwright mail asking to reconnect Upwork is the trouble reconnect_needed; a Nibwright session that Nibwright signed out is the trouble nibwright_session (source nibwright), after which the session is cleared. A new Nibwright gig's url is its upwork.com job (https://www.upwork.com/jobs/~<key>) when the stored session opened its match page, else its Nibwright match link."
     }
   },
   "side_hustle_words": {
@@ -565,6 +565,35 @@
     "output": {
       "type": "object",
       "description": "{latest: {day, eur_usd, source} | null}"
+    }
+  },
+  "side_hustle_nibwright_session": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token"
+      ],
+      "properties": {
+        "token": {
+          "type": "string",
+          "maxLength": 16384,
+          "description": "The value of the owner's Nibwright cookie __Secure-authjs.session-token from a logged-in browser; \"\" clears the stored session."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "saved"
+      ],
+      "properties": {
+        "saved": {
+          "type": "boolean",
+          "description": "Whether a session is stored now."
+        }
+      }
     }
   }
 }

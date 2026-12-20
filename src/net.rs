@@ -40,13 +40,50 @@ pub const TIMEOUT: Duration = Duration::from_secs(15);
 /// The most bytes of one response, head included.
 pub const MAX_RESPONSE: usize = 16 * 1024 * 1024;
 
-/// One HTTP response: its status and body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One HTTP response: its status, header lines and body.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Reply {
     /// The status code.
     pub status: u16,
+    /// The header lines in order, each name lowercased and its value as sent.
+    pub headers: Vec<(String, String)>,
     /// The body, de-chunked.
     pub body: Vec<u8>,
+}
+
+/// Header values stay out: a `Set-Cookie` may carry a session token.
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("Reply")
+            .field("status", &self.status)
+            .field("headers", &names)
+            .field("body_len", &self.body.len())
+            .finish()
+    }
+}
+
+impl Reply {
+    /// The value of the first header `name` (lowercase).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The value the last `Set-Cookie` setting cookie `name` gives it.
+    pub fn set_cookie(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .rev()
+            .filter(|(key, _)| key == "set-cookie")
+            .find_map(|(_, value)| {
+                let pair = value.split(';').next().unwrap_or_default();
+                let (key, value) = pair.split_once('=')?;
+                (key.trim() == name).then_some(value.trim())
+            })
+    }
 }
 
 /// What a fetch needs from the network: one HTTPS request to `host` (port 443).
@@ -189,10 +226,11 @@ fn exchange(conn: &mut (impl Read + Write), head: &[u8]) -> Result<(Reply, bool)
     }
 }
 
-/// The head of a response: its status, where its body starts, how the body ends and whether
-/// the server keeps the connection.
+/// The head of a response: its status and header lines, where its body starts, how the body
+/// ends and whether the server keeps the connection.
 struct Head {
     status: u16,
+    headers: Vec<(String, String)>,
     body: usize,
     chunked: bool,
     length: Option<usize>,
@@ -217,6 +255,7 @@ fn head(raw: &[u8]) -> Result<Option<Head>, String> {
         .ok_or("the response has no status line")?;
     let mut head = Head {
         status,
+        headers: Vec::new(),
         body: end + 4,
         chunked: false,
         length: None,
@@ -226,17 +265,16 @@ fn head(raw: &[u8]) -> Result<Option<Head>, String> {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
-        let (key, value) = (
-            key.trim().to_ascii_lowercase(),
-            value.trim().to_ascii_lowercase(),
-        );
-        if key == "transfer-encoding" && value.contains("chunked") {
+        let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
+        let lower = value.to_ascii_lowercase();
+        if key == "transfer-encoding" && lower.contains("chunked") {
             head.chunked = true;
         } else if key == "content-length" {
-            head.length = value.parse::<usize>().ok();
+            head.length = lower.parse::<usize>().ok();
         } else if key == "connection" {
-            head.close = value.contains("close");
+            head.close = lower.contains("close");
         }
+        head.headers.push((key, value.to_owned()));
     }
     Ok(Some(head))
 }
@@ -432,13 +470,14 @@ pub fn request_head(
     Ok(head)
 }
 
-/// The status and body of a whole HTTP/1.1 response.
+/// The status, header lines and body of a whole HTTP/1.1 response.
 ///
 /// # Errors
 /// No status line, no end of the head, or a malformed chunk.
 pub fn parse(raw: &[u8]) -> Result<Reply, String> {
     let Head {
         status,
+        headers,
         body,
         chunked,
         length,
@@ -454,7 +493,11 @@ pub fn parse(raw: &[u8]) -> Result<Reply, String> {
     } else {
         rest.to_vec()
     };
-    Ok(Reply { status, body })
+    Ok(Reply {
+        status,
+        headers,
+        body,
+    })
 }
 
 /// The body of a chunked transfer.
@@ -490,6 +533,10 @@ mod tests {
             parse(plain).unwrap(),
             Reply {
                 status: 200,
+                headers: vec![
+                    ("content-length".to_owned(), "5".to_owned()),
+                    ("x".to_owned(), "y".to_owned())
+                ],
                 body: b"hello".to_vec()
             }
         );

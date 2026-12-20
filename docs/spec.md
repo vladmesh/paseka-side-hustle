@@ -170,6 +170,36 @@ Keywords are a table seeded from `seed/keywords.json`, because C12 has no free-t
 
 The repository holds no secrets and no personal data: fixtures are fictional.
 
+## 0.3.2: Upwork gigs link straight to upwork.com
+
+Nibwright's mail holds only match links; the job's upwork.com link is on the owner's Nibwright
+match page, behind the owner's Nibwright login (Auth.js). Migration `0004-nibwright-session.sql`
+adds the table `nibwright_session`: one token and when it was saved.
+
+- Seeding (`side_hustle_nibwright_session`, face `client` only, write): `{"token": "<value of
+  the cookie __Secure-authjs.session-token>"}` replaces the stored session, `{"token": ""}`
+  clears it; a token that is not a cookie value is `invalid`. It answers only `{"saved":
+  true|false}` (whether a session is stored now). The owner's host seeds it once from a browser
+  logged in to Nibwright, over `plugins.sock`.
+- Resolution in `side_hustle_fetch` (sources `mail` and `nibwright`, through
+  `rights.network` `app.nibwright.com:443`): before ingest, for each Nibwright item whose match id
+  is not a gig yet, while a session is stored, `GET https://app.nibwright.com/dashboard/matches/<id>`
+  with `Cookie: __Secure-authjs.session-token=<token>`, no redirect followed, at most 12 pages a
+  run on the client's kept-alive connection; the rest keep their match link.
+  - 200: the first `https://www.upwork.com/jobs/` link whose job key matches
+    `~0[0-9A-Za-z]{10,32}` makes the gig's `url` `https://www.upwork.com/jobs/~<key>`, and
+    `extra.nibwright` keeps the match link. Dedupe stays by the match id.
+  - Any reply's `Set-Cookie` of `__Secure-authjs.session-token` replaces the stored token: the
+    session rolls for 30 days with each page, so a fetch at least once in 30 days keeps it.
+  - 307 to `/login`, 401 or 403: the session is cleared, the gig keeps its match link, the run
+    names the trouble `nibwright_session` of source `nibwright` once (sign in to Nibwright again
+    and re-seed the session; no money is involved, nothing was sent) and opens no more pages.
+  - 404, a page without such a link, any other status or a network error: the gig keeps its
+    match link, with no trouble.
+  - No session stored: no request to Nibwright and no trouble.
+- Secrecy: the token is in no tool answer, event, notify, `fetch_state`, log line or `Debug`
+  output.
+
 ## 0.3.0: Upwork jobs from Nibwright alert mail, polled every 1-2 minutes
 
 Upwork forbids scraping (AUP 3.5). Its jobs come from Nibwright (docs/platforms.md), which
@@ -282,8 +312,8 @@ read-only review of all the owner's platforms. Migration `0002-cards-fetch.sql`.
   an empty budget is left out), then `+N more` (`+N ещё`) when N more qualify. The text is at
   most 280 characters (`NotifyPayload.text`) and a url is never cut: a title is at most 80
   characters, cut shorter with `…` to fit, down to 16; then the lowest lines move into `+N more`;
-  the best gig is always listed. With Nibwright's links, 80-character titles and budgets like
-  `$15-$25/hr`, two lines fit. A run whose new gigs are all below `min_score`, or that adds
+  the best gig is always listed. With upwork.com links (about 50 characters), 80-character
+  titles and budgets like `$15-$25/hr`, two lines fit. A run whose new gigs are all below `min_score`, or that adds
   none, emits no `notify`; a run of face `agent` emits none.
 - **Modes by the terms** for all sixteen platforms (`docs/platforms.md`): Himalayas `auto_send`
   at most, set to `draft_and_link` on the live store until the owner connects the Himalayas

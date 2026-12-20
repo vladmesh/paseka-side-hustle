@@ -1,7 +1,8 @@
 //! The program's own fetch on a scripted network: the Himalayas feed by cursor, the job-alert
 //! mail through a fictional Google grant, the Nibwright minute poll, dedupe across runs and
-//! sources, troubles instead of refusals, the notify of the best new gigs, and the Freelancer and
-//! Nibwright alert and HTML parsers on fictional mail.
+//! sources, troubles instead of refusals, the notify of the best new gigs, the Freelancer and
+//! Nibwright alert and HTML parsers on fictional mail, and the Upwork links read from Nibwright
+//! match pages with a fictional session.
 
 mod common;
 
@@ -13,10 +14,10 @@ use std::rc::Rc;
 use common::{DAY, NOW, call, fresh_store, ok, ready, run, sql};
 use paseka_plugin_side_hustle::fetch::{self, FetchArgs};
 use paseka_plugin_side_hustle::mail::{self, Mail};
-use paseka_plugin_side_hustle::net::{Https, Reply};
-use paseka_plugin_side_hustle::store;
+use paseka_plugin_side_hustle::net::{self, Https, Reply};
 use paseka_plugin_side_hustle::tools::Ctx;
 use paseka_plugin_side_hustle::wire::NOTIFY_MAX;
+use paseka_plugin_side_hustle::{nibwright, store};
 use serde_json::{Map, Value, json};
 
 /// A fictional Freelancer alert in the shape of the real one.
@@ -48,11 +49,14 @@ fn job(title: &str, kind: &str, posted: i64, places: Value) -> Value {
     })
 }
 
-/// The scripted network: one answer per `host path`, and the requests made.
+/// The scripted network: one JSON answer per `host path` in `routes` or one whole reply in
+/// `pages`, the requests made, and the `Cookie` of each request to Nibwright.
 #[derive(Default)]
 struct Net {
     routes: BTreeMap<String, (u16, Value)>,
+    pages: BTreeMap<String, Reply>,
     log: Vec<String>,
+    cookies: Vec<String>,
 }
 
 struct Fake(Rc<RefCell<Net>>);
@@ -79,6 +83,16 @@ impl Https for Fake {
             assert!(body.contains("refresh_token=rt-fict"), "{body}");
             assert!(body.contains("client_id=cid-fict.apps"), "{body}");
         }
+        if host == nibwright::HOST {
+            let cookie = headers
+                .iter()
+                .find(|(k, _)| *k == "Cookie")
+                .map(|(_, v)| *v);
+            net.cookies.push(cookie.unwrap_or_default().to_owned());
+        }
+        if let Some(reply) = net.pages.get(&format!("{host} {path}")) {
+            return Ok(reply.clone());
+        }
         let key = format!("{host} {}", path.split("&q=").next().unwrap_or(path));
         let (status, value) = net
             .routes
@@ -87,6 +101,7 @@ impl Https for Fake {
             .ok_or_else(|| format!("no route {key}"))?;
         Ok(Reply {
             status,
+            headers: Vec::new(),
             body: value.to_string().into_bytes(),
         })
     }
@@ -648,7 +663,7 @@ fn the_nibwright_migration_reads_upwork_alerts_and_keeps_every_fetch_row() {
     let dir = at_two("migrate-v2");
     let before = mail_row(&dir);
     let mut conn = store::open(&dir).expect("store opens");
-    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 3)));
+    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 4)));
     conn.execute_batch("INSERT INTO fetch_state (source, cursor) VALUES ('nibwright', '1')")
         .expect("the nibwright row is admitted");
     drop(conn);
@@ -669,7 +684,7 @@ fn the_nibwright_migration_reads_upwork_alerts_and_keeps_every_fetch_row() {
         "UPDATE platform SET mail_from = 'alerts.example' WHERE key = 'upwork'",
     );
     let mut conn = store::open(&owned).expect("store opens");
-    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 3)));
+    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 4)));
     drop(conn);
     assert_eq!(
         upwork(&owned),
@@ -1103,5 +1118,478 @@ fn a_notify_only_gig_at_min_score_is_listed_in_the_owners_language() {
             "Upwork, оценка 9: Rust LLM evals harness for a fictional bakery's ordering assistant with nightly… · $60-$80/hr · https://app.nibwright.com/dashboard/matches/cfictnotify02aaaabbbbccdde"
         ]
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The fictional Nibwright session the owner seeds, and the one a match page rolls it to.
+const SESSION_ONE: &str = "fixture-session-one";
+const SESSION_TWO: &str = "fixture-session-two";
+/// The match ids of the two linked cards of `NIB_PLAIN`.
+const MATCH_ONE: &str = "cfictmatch0001aaaabbbbcc";
+const MATCH_TWO: &str = "cfictmatch0002aaaabbbbcc";
+
+/// The owner's client call of `side_hustle_nibwright_session` with `token`; answers its result.
+fn seed_session(dir: &Path, token: &str) -> Value {
+    let mut request = call(
+        dir,
+        "side_hustle_nibwright_session",
+        json!({ "token": token }),
+    );
+    request["face"] = json!("client");
+    ok(run(&request))
+}
+
+/// The `Cookie` header that carries `token`.
+fn session_cookie(token: &str) -> String {
+    format!("{}={token}", nibwright::COOKIE)
+}
+
+/// A `Set-Cookie` rolling the session to `token`.
+fn rolled_cookie(token: &str) -> String {
+    format!(
+        "{}={token}; Path=/; Expires=Fri, 19 Jan 2029 10:00:00 GMT; HttpOnly; Secure; SameSite=Lax",
+        nibwright::COOKIE
+    )
+}
+
+/// The scripted route of the match page `id`.
+fn match_route(id: &str) -> String {
+    format!("{} /dashboard/matches/{id}", nibwright::HOST)
+}
+
+/// A reply of `status` with `headers` and `body`.
+fn page(status: u16, headers: &[(&str, &str)], body: &str) -> Reply {
+    Reply {
+        status,
+        headers: headers
+            .iter()
+            .map(|(k, v)| (k.to_ascii_lowercase(), (*v).to_owned()))
+            .collect(),
+        body: body.as_bytes().to_vec(),
+    }
+}
+
+/// A fictional match page linking the Upwork job `job` (`<slug>_~0<key>`) twice, after a link
+/// with no job key and one whose key is too short.
+fn match_page(job: &str) -> String {
+    format!(
+        "<html><body><a href=\"https://www.upwork.com/jobs/search\">Find work</a><p>Draft note: https://www.upwork.com/jobs/Fict-draft_~0123</p><h1>Fictional match</h1><a href=\"https://www.upwork.com/jobs/{job}?referrer=nibwright\">Open on Upwork</a><p>Proposal</p><a href=\"https://www.upwork.com/jobs/{job}\">Upwork</a></body></html>"
+    )
+}
+
+/// The requests of a run to Nibwright's app.
+fn nibwright_requests(net: &Rc<RefCell<Net>>) -> Vec<String> {
+    net.borrow()
+        .log
+        .iter()
+        .filter(|l| l.contains(nibwright::HOST))
+        .cloned()
+        .collect()
+}
+
+/// The url and `extra` of the Upwork gig of match `id`.
+fn upwork_gig(dir: &Path, id: &str) -> (String, Value) {
+    let (url, extra): (String, String) = store::open(dir)
+        .expect("store opens")
+        .query_row(
+            "SELECT url, extra FROM gig WHERE platform = 'upwork' AND external_id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("the gig");
+    (url, serde_json::from_str(&extra).expect("extra"))
+}
+
+fn match_link(id: &str) -> String {
+    format!("https://app.nibwright.com/dashboard/matches/{id}")
+}
+
+/// A network whose one Nibwright alert lists the two linked cards of `NIB_PLAIN`.
+fn plain_net() -> Rc<RefCell<Net>> {
+    let alert = message("n-1", NIB_FROM, "3 new job matches", Some(NIB_PLAIN), None);
+    mail_net(&[("n-1", alert)])
+}
+
+fn stored_session(dir: &Path) -> bool {
+    let conn = store::open(dir).expect("store opens");
+    nibwright::load(&conn).expect("session reads").is_some()
+}
+
+#[test]
+fn a_new_nibwright_gig_links_to_its_upwork_job_and_keeps_the_rolled_session() {
+    let dir = ready("nib-resolve");
+    assert_eq!(seed_session(&dir, SESSION_ONE), json!({"saved": true}));
+    let net = plain_net();
+    let rolled = rolled_cookie(SESSION_TWO);
+    net.borrow_mut().pages.insert(
+        match_route(MATCH_ONE),
+        page(
+            200,
+            &[
+                ("Set-Cookie", "fict-pref=compact; Path=/"),
+                ("Set-Cookie", &rolled),
+            ],
+            &match_page("Rust-LLM-agent-for-a-fictional-bakery_~021234567890123456789"),
+        ),
+    );
+    net.borrow_mut().pages.insert(
+        match_route(MATCH_TWO),
+        page(
+            200,
+            &[],
+            &match_page("Python-chatbot-with-LangGraph_~0abcdefghij12"),
+        ),
+    );
+    let (out, notes) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["troubles"], json!([]), "{out}");
+    assert_eq!(out["added"], json!(2), "{out}");
+    assert_eq!(
+        net.borrow().cookies,
+        [session_cookie(SESSION_ONE), session_cookie(SESSION_TWO)],
+        "the second page is opened with the rolled session"
+    );
+    let (url, extra) = upwork_gig(&dir, MATCH_ONE);
+    assert_eq!(url, "https://www.upwork.com/jobs/~021234567890123456789");
+    assert_eq!(extra["nibwright"], json!(match_link(MATCH_ONE)));
+    assert_eq!(extra["search"], json!("Fict agents (alert only)"));
+    let (url, extra) = upwork_gig(&dir, MATCH_TWO);
+    assert_eq!(url, "https://www.upwork.com/jobs/~0abcdefghij12");
+    assert_eq!(extra["nibwright"], json!(match_link(MATCH_TWO)));
+    let urls: Vec<&str> = out["need_draft"]
+        .as_array()
+        .expect("need_draft[]")
+        .iter()
+        .map(|g| g["url"].as_str().expect("url"))
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "https://www.upwork.com/jobs/~021234567890123456789",
+            "https://www.upwork.com/jobs/~0abcdefghij12"
+        ]
+    );
+    assert!(
+        notes.len() == 1 && notes[0].contains("https://www.upwork.com/jobs/~021234567890123456789"),
+        "{notes:?}"
+    );
+
+    // A later mail names the first match again and a new one: only the new one is opened, with
+    // the session the last run stored.
+    let repeat = NIB_PLAIN
+        .replace(
+            "Python chatbot with LangGraph",
+            "Agentic evals harness in Rust",
+        )
+        .replace("cfictmatch0002", "cfictmatch0003");
+    let second = message("n-2", NIB_FROM, "3 new job matches", Some(&repeat), None);
+    let net = mail_net(&[("n-2", second)]);
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(
+        (out["added"].clone(), out["duplicates"].clone()),
+        (json!(1), json!(1)),
+        "{out}"
+    );
+    assert_eq!(
+        nibwright_requests(&net),
+        [format!(
+            "GET {} /dashboard/matches/cfictmatch0003aaaabbbbcc",
+            nibwright::HOST
+        )],
+        "a known match is not opened"
+    );
+    assert_eq!(net.borrow().cookies, [session_cookie(SESSION_TWO)]);
+    assert_eq!(
+        out["troubles"],
+        json!([]),
+        "a network error is no trouble: {out}"
+    );
+    assert_eq!(
+        upwork_gig(&dir, "cfictmatch0003aaaabbbbcc").0,
+        match_link("cfictmatch0003aaaabbbbcc")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_signed_out_session_is_cleared_and_named_once_and_no_page_follows() {
+    let dir = ready("nib-signed-out");
+    seed_session(&dir, SESSION_ONE);
+    let net = plain_net();
+    net.borrow_mut().pages.insert(
+        match_route(MATCH_ONE),
+        page(
+            307,
+            &[(
+                "Location",
+                "https://app.nibwright.com/login?callbackUrl=%2Fdashboard%2Fmatches%2Fcfictmatch0001aaaabbbbcc",
+            )],
+            "",
+        ),
+    );
+    net.borrow_mut().pages.insert(
+        match_route(MATCH_TWO),
+        page(200, &[], &match_page("Python-chatbot_~0abcdefghij12")),
+    );
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["added"], json!(2), "{out}");
+    let troubles = out["troubles"].as_array().expect("troubles[]");
+    assert_eq!(troubles.len(), 1, "{out}");
+    assert_eq!(
+        (troubles[0]["source"].clone(), troubles[0]["code"].clone()),
+        (json!("nibwright"), json!("nibwright_session"))
+    );
+    assert!(
+        troubles[0]["message"].as_str().is_some_and(
+            |m| m.contains("sign in to Nibwright again") && m.contains("nothing was sent")
+        ),
+        "{out}"
+    );
+    assert_eq!(nibwright_requests(&net).len(), 1, "{:?}", net.borrow().log);
+    for id in [MATCH_ONE, MATCH_TWO] {
+        assert_eq!(upwork_gig(&dir, id).0, match_link(id));
+    }
+    assert!(!stored_session(&dir), "the session is cleared");
+    let trouble: String = store::open(&dir)
+        .expect("store opens")
+        .query_row(
+            "SELECT trouble FROM fetch_state WHERE source = 'nibwright'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("the nibwright row");
+    assert!(trouble.starts_with("nibwright_session"), "{trouble}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_match_or_a_page_without_a_job_link_keeps_the_nibwright_link() {
+    let dir = ready("nib-miss");
+    seed_session(&dir, SESSION_ONE);
+    let net = plain_net();
+    net.borrow_mut()
+        .pages
+        .insert(match_route(MATCH_ONE), page(404, &[], "Not found"));
+    net.borrow_mut().pages.insert(
+        match_route(MATCH_TWO),
+        page(
+            200,
+            &[],
+            "<html><body><a href=\"https://www.upwork.com/jobs/search\">Find work</a></body></html>",
+        ),
+    );
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["troubles"], json!([]), "{out}");
+    assert_eq!(nibwright_requests(&net).len(), 2);
+    for id in [MATCH_ONE, MATCH_TWO] {
+        let (url, extra) = upwork_gig(&dir, id);
+        assert_eq!(url, match_link(id));
+        assert!(extra.get("nibwright").is_none(), "{extra}");
+    }
+    assert!(stored_session(&dir), "a miss keeps the session");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn without_a_stored_session_no_request_goes_to_nibwright() {
+    let dir = ready("nib-no-session");
+    assert_eq!(seed_session(&dir, SESSION_ONE), json!({"saved": true}));
+    assert_eq!(seed_session(&dir, ""), json!({"saved": false}));
+    let net = plain_net();
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "host",
+        json!({"sources": ["mail"]}),
+        false,
+    );
+    assert_eq!(out["added"], json!(2), "{out}");
+    assert_eq!(out["troubles"], json!([]), "{out}");
+    assert!(
+        nibwright_requests(&net).is_empty(),
+        "{:?}",
+        net.borrow().log
+    );
+    assert_eq!(upwork_gig(&dir, MATCH_ONE).0, match_link(MATCH_ONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A plain-text Nibwright card of a fictional job `n`, its match id unique to `n`.
+fn many_card(n: usize) -> String {
+    format!(
+        "Rust agent job {n}\n$50-$70/hr · Fictland · search: Fict broad\nMatch 0.70\nA fictional job number {n}...\nReview and draft › https://app.nibwright.com/dashboard/matches/cfictmany{n:02}aaaabbbbccdd\n\n"
+    )
+}
+
+#[test]
+fn a_run_opens_at_most_twelve_match_pages() {
+    let dir = ready("nib-cap");
+    seed_session(&dir, SESSION_ONE);
+    let mails: Vec<(String, Value)> = [0..6, 6..12, 12..13]
+        .into_iter()
+        .enumerate()
+        .map(|(m, cards)| {
+            let id = format!("n-cap-{m}");
+            let text: String = cards.map(many_card).collect();
+            let text = format!("New job matches\n\n{text}");
+            let mail = message(&id, NIB_FROM, "New job matches", Some(&text), None);
+            (id, mail)
+        })
+        .collect();
+    let refs: Vec<(&str, Value)> = mails
+        .iter()
+        .map(|(id, m)| (id.as_str(), m.clone()))
+        .collect();
+    let net = mail_net(&refs);
+    let (out, _) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["added"], json!(13), "{out}");
+    assert_eq!(nibwright_requests(&net).len(), 12);
+    assert_eq!(out["troubles"], json!([]), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_session_token_shows_in_no_answer_event_state_or_debug() {
+    let dir = ready("nib-secret");
+    let mut seen: Vec<String> = vec![seed_session(&dir, SESSION_ONE).to_string()];
+    assert_eq!(seen[0], json!({"saved": true}).to_string());
+    let debug = {
+        let conn = store::open(&dir).expect("store opens");
+        format!("{:?}", nibwright::load(&conn).expect("session reads"))
+    };
+    seen.push(debug);
+    let net = plain_net();
+    let rolled = rolled_cookie(SESSION_TWO);
+    net.borrow_mut().pages.insert(
+        match_route(MATCH_ONE),
+        page(
+            200,
+            &[("Set-Cookie", &rolled)],
+            &match_page("Rust-agent_~021234567890123456789"),
+        ),
+    );
+    net.borrow_mut().pages.insert(
+        match_route(MATCH_TWO),
+        page(307, &[("Set-Cookie", &rolled), ("Location", "/login")], ""),
+    );
+    let (out, notes) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(
+        out["troubles"][0]["code"],
+        json!("nibwright_session"),
+        "{out}"
+    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    seen.push(out.to_string());
+    seen.extend(notes);
+    seen.push(common::result(&dir, "side_hustle_feed", json!({})).to_string());
+    let state: String = store::open(&dir)
+        .expect("store opens")
+        .query_row(
+            "SELECT group_concat(source || ' ' || coalesce(cursor, '') || ' ' || trouble, '\n')
+               FROM fetch_state",
+            [],
+            |r| r.get(0),
+        )
+        .expect("fetch_state");
+    seen.push(state);
+    let raw = format!("HTTP/1.1 200 OK\r\nSet-Cookie: {rolled}\r\nContent-Length: 2\r\n\r\nok");
+    let reply = net::parse(raw.as_bytes()).expect("a reply");
+    assert_eq!(reply.set_cookie(nibwright::COOKIE), Some(SESSION_TWO));
+    seen.push(format!("{reply:?}"));
+    for text in &seen {
+        for token in [SESSION_ONE, SESSION_TWO] {
+            assert!(!text.contains(token), "{token} in {text}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_notify_of_three_upwork_gigs_keeps_every_link_whole_within_the_limit() {
+    let dir = ready("nib-notify");
+    seed_session(&dir, SESSION_ONE);
+    let gigs = [0, 2, 4];
+    let cards: Vec<String> = gigs.iter().map(|&n| notify_card(n, "Fict broad")).collect();
+    let net = notify_net("n-8", &cards);
+    let key = |n: usize| format!("0221344065814583566{n:02}");
+    for n in gigs {
+        net.borrow_mut().pages.insert(
+            match_route(&notify_id(n)),
+            page(
+                200,
+                &[],
+                &match_page(&format!("Fictional-job-{n}_~{}", key(n))),
+            ),
+        );
+    }
+    let (out, notes) = fetch_as(
+        &dir,
+        &net,
+        Some("/run/broker.sock"),
+        "client",
+        nibwright_only(),
+        false,
+    );
+    assert_eq!(out["added"], json!(3), "{out}");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let text = &notes[0];
+    assert!(text.chars().count() <= NOTIFY_MAX, "{text}");
+    let mut lines: Vec<&str> = text.lines().collect();
+    let more = lines
+        .last()
+        .and_then(|l| l.strip_prefix('+'))
+        .and_then(|l| l.strip_suffix(" more"))
+        .map(|n| n.parse::<usize>().expect("the count of +N more"));
+    if more.is_some() {
+        lines.pop();
+    }
+    assert_eq!(lines.len() + more.unwrap_or(0), 3, "{text}");
+    for (line, n) in lines.iter().zip([2, 0, 4]) {
+        let link = format!("https://www.upwork.com/jobs/~{}", key(n));
+        assert!(line.ends_with(&format!(" · {link}")), "{line}\n{text}");
+    }
+    assert!(!text.contains("nibwright.com"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
