@@ -663,7 +663,7 @@ fn the_nibwright_migration_reads_upwork_alerts_and_keeps_every_fetch_row() {
     let dir = at_two("migrate-v2");
     let before = mail_row(&dir);
     let mut conn = store::open(&dir).expect("store opens");
-    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 3)));
+    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 4)));
     conn.execute_batch("INSERT INTO fetch_state (source, cursor) VALUES ('nibwright', '1')")
         .expect("the nibwright row is admitted");
     drop(conn);
@@ -684,7 +684,7 @@ fn the_nibwright_migration_reads_upwork_alerts_and_keeps_every_fetch_row() {
         "UPDATE platform SET mail_from = 'alerts.example' WHERE key = 'upwork'",
     );
     let mut conn = store::open(&owned).expect("store opens");
-    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 3)));
+    assert_eq!(store::migrate(&mut conn, &common::package()), Ok((2, 4)));
     drop(conn);
     assert_eq!(
         upwork(&owned),
