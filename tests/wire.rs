@@ -11,7 +11,7 @@ fn migrate_then_seed_once_loads_the_platform_table() {
     let dir = fresh_store("seed");
     let migrated = run(&request(&dir, "migrate"));
     assert_eq!(migrated["ok"], json!(true), "{migrated}");
-    assert_eq!(migrated["result"], json!({"from": 0, "to": 2}));
+    assert_eq!(migrated["result"], json!({"from": 0, "to": 3}));
 
     let seeded = run(&request(&dir, "seed"));
     assert_eq!(seeded["ok"], json!(true), "{seeded}");

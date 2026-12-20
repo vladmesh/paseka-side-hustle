@@ -169,6 +169,46 @@ Keywords are a table seeded from `seed/keywords.json`, because C12 has no free-t
 
 The repository holds no secrets and no personal data: fixtures are fictional.
 
+## 0.3.0: Upwork jobs from Nibwright alert mail, polled every 1-2 minutes
+
+Upwork forbids scraping (AUP 3.5). Its jobs come from Nibwright (docs/platforms.md), which
+mails the owner's Gmail one alert per batch from `no-reply@nibwright.com`. Migration
+`0003-nibwright.sql` sets the `upwork` platform's `mail_from` to `nibwright.com` when the owner
+set none, and lets `fetch_state` hold the source `nibwright`.
+
+- **Parser** (`src/mail.rs`, platform `upwork`, only a mail from `nibwright.com`): a mail lists at
+  most 6 cards, each its title, `<budget> · <client country> · search: <name>`, `Match <score>`,
+  a description snippet and the link `https://app.nibwright.com/dashboard/matches/<id>`. Each
+  card with a link is one item of source `mail:Upwork`: `id` the match id, `url` the match link,
+  `budget` as written (`$200 fixed`, `$20-$35/hr`), `text` the budget line, the match line and the
+  snippet, `extra` `mail_id`, `country`, `search` and `match`. The id comes from the `text/plain`
+  part when it holds the links, else from the hrefs of the `text/html` part. A card without a link
+  is counted in the answer's `unlinked`; `And N more waiting in your dashboard.` adds N to `more`
+  (the mail does not hold those jobs). The mail has no Upwork link and no posting time, so the gig's
+  `posted` is the mail's time and dedupe is by the match id.
+- **Subjects**: `Test: ...` and `Nibwright: out of credits` give nothing; `Nibwright: Upwork
+  reconnect needed` gives the trouble `reconnect_needed` of source `nibwright`. The draft variants
+  (`Draft ready: ...`, `N proposal drafts ready to review`, `N Upwork updates: ...`) give their
+  match cards, or nothing.
+- **Source `nibwright`** of `side_hustle_fetch` (faces `agent` and `client`): it reads only the
+  enabled `upwork` platform whose `mail_from` holds `nibwright.com` (with none it answers
+  `nibwright: {platforms: 0}` and touches no network), lists `from:no-reply@nibwright.com
+  after:<its cursor - 1h>` and gets each mail not in `mail_seen`, which the hourly `mail` source
+  shares. Its cursor is its own `fetch_state` row. A run with nothing new is one token refresh and
+  one `messages.list`, and adds no gig and no event.
+- **The poll**: the host refuses a `[[schedule]]` under 15 minutes and gives a job no args, so the
+  hourly job stays as it is (`himalayas` and `mail`, which also reads the Nibwright mails), and an
+  external caller on the owner's host sends every 1-2 minutes, on the host's client socket
+  `plugins.sock`, the line
+
+  ```json
+  {"op":"call","plugin":"side_hustle","tool":"side_hustle_fetch","args":{"sources":["nibwright"]}}
+  ```
+
+  A call of face `client` gets the same broker and secrets as the host's job. A run of face `host`
+  or `client` that finds gigs needing a draft emits the one `notify` (the host delivers at most 6
+  per plugin per hour); a run of face `agent` emits none.
+
 ## 0.2.1: polish after the live check (2026-12-14)
 
 The 0.2.0 grid was checked on the live dashboard (desktop 1440, mobile 390). Three fixes:

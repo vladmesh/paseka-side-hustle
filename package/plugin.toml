@@ -2,11 +2,12 @@
 # it is written in the strict TOML subset of Paseka (ADR-0119): `<key>_en` and `<key>_ru` are one
 # text per language. The plugin name uses an underscore, not a hyphen: the host asks every
 # plugin for its open questions with the tool `<name>_waiting`, and a tool name allows no hyphen.
-# Status: 0.2.1 (the platform cards as the dashboard's cards grid in a sub-tab of their own, C12
-# 1.1.0; its own fetch from Himalayas and job-alert mail, banned words for drafts, the stored
-# EUR->USD rate; twelve tools). See docs/spec.md.
+# Status: 0.3.0 (the platform cards as the dashboard's cards grid in a sub-tab of their own, C12
+# 1.1.0; its own fetch from Himalayas and job-alert mail, Upwork jobs from the Nibwright alert mail
+# with a 1-2 minute poll by an external caller over the client socket, banned words for drafts,
+# the stored EUR->USD rate; twelve tools). See docs/spec.md.
 name = "side_hustle"
-version = "0.2.1"
+version = "0.3.0"
 contract = "1.1.0"
 class = "product"
 default_enabled = false
@@ -31,7 +32,9 @@ hive = false
 secrets = ["GOOGLE_OAUTH_CLIENT", "GOOGLE_OAUTH_TOKEN"]
 
 # The host's job: new gigs from Himalayas and the job-alert mail once an hour while the plugin
-# is on; a run that finds gigs needing a draft wakes the assistant with one notify.
+# is on; a run that finds gigs needing a draft wakes the assistant with one notify. The host
+# refuses a job under 15m and gives a job no args, so the 1-2 minute poll of the Nibwright source
+# is an external caller's `call` over the client socket (face client), not a schedule.
 [[schedule]]
 id = "fetch"
 every = "1h"
@@ -132,9 +135,9 @@ output = "schema/tools.json#/side_hustle_profiles/output"
 [[tool]]
 name = "side_hustle_fetch"
 kind = "write"
-faces = ["agent"]
-description_en = "Fetch new gigs now: the Himalayas feed (contract and part-time jobs since the last run, by cursor) and the job-alert mails of the platforms that have a mail parser (Freelancer.com), each gig with its original text, then score them as ingest does. The host runs it every hour; call it only when the owner asks. Answers the counts, the gigs that need a draft and the troubles of a source that failed."
-description_ru = "Забрать новые заказы сейчас: лента Himalayas (контракт и частичная занятость с прошлого запуска, по курсору) и письма-подборки площадок с разбором (Freelancer.com), у каждого заказа оригинальный текст; затем оценка, как в ingest. Хост делает это каждый час."
+faces = ["agent", "client"]
+description_en = "Fetch new gigs now: the Himalayas feed (contract and part-time jobs since the last run, by cursor) and the job-alert mails of the platforms that have a mail parser (Freelancer.com, Upwork through the Nibwright alerts), each gig with its original text, then score them as ingest does. The host runs it every hour; sources [\"nibwright\"] reads only the Nibwright alerts, which a caller on the owner's host polls every 1-2 minutes. Call it only when the owner asks. Answers the counts, the gigs that need a draft and the troubles of a source that failed."
+description_ru = "Забрать новые заказы сейчас: лента Himalayas (контракт и частичная занятость с прошлого запуска, по курсору) и письма-подборки площадок с разбором (Freelancer.com, Upwork через письма Nibwright), у каждого заказа оригинальный текст; затем оценка, как в ingest. Хост делает это каждый час; источник nibwright (только письма Nibwright) опрашивается каждые 1-2 минуты."
 input = "schema/tools.json#/side_hustle_fetch/input"
 output = "schema/tools.json#/side_hustle_fetch/output"
 

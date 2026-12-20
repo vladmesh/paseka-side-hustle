@@ -10,12 +10,13 @@ given a draft reply. Then one of three things happens:
 
 Nothing is sent without your tap until you switch sending to immediate.
 
-Status: **0.2.1.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
+Status: **0.3.0.** The package speaks C12 1.1.0 (sub-tabs and the `cards` component), so it needs a
 Paseka whose host speaks 1.1.0. Twelve
 tools: the feed (ingest, draft, outbox, mark, feed, day, waiting), the platform rules, the
 owner's **platform cards** (status, profile, checks, blockers with due dates, rating, link;
 urgent first, refusals in an archive), the program's **own fetch** every hour (the Himalayas
-feed by cursor and the Freelancer.com alert mails, each gig with its original text), the word
+feed by cursor and the Freelancer.com and Nibwright (Upwork) alert mails, each gig with its
+original text), a cheap **Nibwright source** for a 1-2 minute poll of Upwork alerts, the word
 lists (keywords, banned words a draft may not hold, places) and the EUR->USD rate. The spec is
 [docs/spec.md](docs/spec.md).
 
@@ -24,6 +25,18 @@ lists (keywords, banned words a draft may not hold, places) and the EUR->USD rat
 | Himalayas | send after your tap (draft and link until its account is connected) | Its terms allow a Personal Agent (clause 30A); it has an apply-link tool in its MCP server |
 | Freelancer.com, Upwork, PeoplePerHour, Truelancer | draft and link | Their terms forbid automated access; you apply by hand with the draft |
 | Contra, Mercor, micro1, Proxify, Lemon.io, YunoJuno, Fiverr, Alignerr, Kaggle, Outlier, MentorCruise | notices only | No job feed to apply to, or the terms forbid any automated access |
+
+Upwork jobs come from [Nibwright](https://nibwright.com) alert mails. The host's hourly job reads
+them with the other mail; for minutes instead of an hour, a caller on the owner's host (not the
+plugin: the host refuses a schedule under 15 minutes) sends every 1-2 minutes on the host's client
+socket `plugins.sock` the line
+
+```json
+{"op":"call","plugin":"side_hustle","tool":"side_hustle_fetch","args":{"sources":["nibwright"]}}
+```
+
+A run with nothing new is one Google token refresh and one Gmail list. A run that finds gigs to
+draft wakes the assistant with one notify.
 
 [docs/platforms.md](docs/platforms.md) has the clauses, and
 [docs/plugin-dx-notes.md](docs/plugin-dx-notes.md) records what building a Paseka plugin outside
